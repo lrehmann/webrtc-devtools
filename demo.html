@@ -5,13 +5,25 @@
 <title>Live demo — WebRTC DevTools</title>
 <style>
   :root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17272b;background:#f5f6f0;line-height:1.55}*{box-sizing:border-box}body{margin:0}main{max-width:980px;margin:0 auto;padding:28px 26px 60px}a{color:#126d55}nav{display:flex;justify-content:space-between;border-bottom:1px solid #d6dbd2;padding-bottom:20px;font-size:14px}nav strong{letter-spacing:-.025em}h1{font-size:clamp(34px,5vw,50px);letter-spacing:-.045em;line-height:1.12;margin:34px 0 20px}.lede{color:#52635d;font-size:17px;max-width:760px;margin-bottom:26px}.controls{display:flex;gap:10px;flex-wrap:wrap}button{font:600 14px ui-sans-serif,system-ui,sans-serif;border:1px solid #b9c5b9;background:white;color:#264337;padding:12px 16px;border-radius:9px;cursor:pointer}button:hover{background:#e9efe5}button.primary{background:#126d55;border-color:#126d55;color:#fff}button:disabled{opacity:.45;cursor:default}.status{padding:12px 0;color:#52635d;font:13px ui-monospace,SFMono-Regular,monospace;min-height:46px}.media{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:10px}.media figure{margin:0}canvas,video{width:100%;aspect-ratio:16/9;background:#132b2b;border-radius:12px;display:block}figcaption{font-size:13px;color:#52635d;padding-top:9px}h2{font-size:19px;letter-spacing:-.025em;margin-top:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #d6dbd2;background:#fff;border-radius:12px;padding:18px;min-height:145px;max-height:260px;overflow:auto;font:12px/1.75 ui-monospace,SFMono-Regular,monospace;color:#3c5147}.note{border-left:3px solid #168264;padding-left:15px;font-size:14px;color:#52635d;margin-top:25px}code{font:12px ui-monospace,SFMono-Regular,monospace;background:#e6ebe0;border-radius:3px;padding:2px 5px}.footer{font-size:12px;color:#607066;margin-top:30px}@media(max-width:620px){.media{grid-template-columns:1fr}main{padding:20px}.controls button{flex:1 1 42%}}
+  .controls{align-items:end}
+  .controls label{display:grid;gap:4px;font-size:13px;font-weight:650}
+  .controls select{padding:11px;border:1px solid #b9c5b9;border-radius:9px;background:white;color:#264337;font:inherit}
+  .media[hidden]{display:none}
 </style>
 <main>
   <nav><strong>WebRTC DevTools / Demo</strong><a href="index.html">Install the bookmarklet</a></nav>
   <h1 id="demo-title">Try WebRTC DevTools</h1>
-  <p id="demo-intro" class="lede">Click <strong>Start loopback</strong> to connect two peers in this tab. The built-in inspector shows live statistics for synthetic video and echo messages.</p>
+  <p id="demo-intro" class="lede">Choose what to send between two peers in this tab. The inspector shows live statistics and the network endpoints each peer uses.</p>
   <p id="bookmark-intro" class="lede" hidden>Click your saved <strong>WebRTC DevTools</strong> bookmark to open the inspector, then click <strong>Start loopback</strong>. Use the <a href="demo.html">built-in demo</a> to try the inspector before saving a bookmark.</p>
   <div class="controls">
+    <label for="mode">Traffic
+      <select id="mode">
+        <option value="mixed">Audio, video, and data</option>
+        <option value="data">Data channel only</option>
+        <option value="audio">Audio only</option>
+        <option value="video">Video only</option>
+      </select>
+    </label>
     <button class="primary" id="start" type="button">Start loopback</button>
     <button id="send-text" type="button" disabled>Send text</button>
     <button id="send-binary" type="button" disabled>Send binary</button>
@@ -23,7 +35,7 @@
     <figure><canvas id="source" width="640" height="360" aria-label="Synthetic source video"></canvas><figcaption>A / Canvas-generated source. No camera or microphone.</figcaption></figure>
     <figure><video id="remote" autoplay muted playsinline aria-label="Received loopback video"></video><figcaption>B / Video received through the WebRTC connection.</figcaption></figure>
   </section>
-  <p class="note">Enable <strong>Capture payloads</strong> in the inspector to see the sample messages, then click <strong>Send text</strong> or <strong>Send binary</strong>. Use <strong>Hide</strong> if the panel covers the demo controls; capture continues. Each outgoing sample is echoed back unchanged. These are application messages; one message can span several network packets.</p>
+  <p class="note">Open <strong>Connections</strong> in the inspector to see the selected local and remote endpoints. For data-channel tests, enable <strong>Capture payloads</strong> before sending text or binary messages. The demo generates audio and video without using your microphone or camera.</p>
   <h2>Demo event log</h2>
   <pre id="log" aria-live="polite">The demo has not started.</pre>
   <p class="footer">Uses <code>iceServers: []</code>. No remote STUN/TURN server, backend, account, telemetry or media-device permissions. Browser security and network policy can still prevent a loopback connection.</p>
@@ -34,8 +46,17 @@
   const $ = id => document.getElementById(id);
   const canvas = $('source');
   const context = canvas.getContext('2d');
-  const bookmarkletMode = new URLSearchParams(location.search).get('bookmarklet') === '1';
+  const params = new URLSearchParams(location.search);
+  const bookmarkletMode = params.get('bookmarklet') === '1';
   const bookmarkPrompt = 'Click your saved WebRTC DevTools bookmark to open the inspector.';
+  const mode = $('mode');
+  const testModes = {
+    mixed: { audio: true, video: true, data: true },
+    data: { data: true },
+    audio: { audio: true },
+    video: { video: true }
+  };
+  if (Object.hasOwn(testModes, params.get('mode'))) mode.value = params.get('mode');
   let inspectorLoad;
   let run = null;
   let serial = 0;
@@ -93,10 +114,40 @@
 
   function buttons() {
     const open = run && run.channel && run.channel.readyState === 'open';
+    const { video, data } = testModes[mode.value];
+    mode.disabled = Boolean(run);
     $('start').disabled = Boolean(run);
     $('stop').disabled = !run;
+    for (const id of ['send-text', 'send-binary']) $(id).hidden = !data;
     $('send-text').disabled = !open;
     $('send-binary').disabled = !open;
+    document.querySelector('.media').hidden = !video;
+  }
+
+  function connectionStatus(active) {
+    const [a, b] = active.peers;
+    const channel = active.channel;
+    const ready = [a, b].every(peer => ['connected', 'completed'].includes(peer.iceConnectionState)) &&
+      (!channel || channel.readyState === 'open');
+    $('status').textContent = ready
+      ? 'ICE connected. ' + mode.selectedOptions[0].textContent + ' test is running.'
+      : 'A: ' + a.connectionState + ' · B: ' + b.connectionState +
+        (channel ? ' · channel: ' + channel.readyState : '');
+  }
+
+  function startAudio(active) {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) throw new Error('This browser cannot generate synthetic audio.');
+    const audioContext = active.audioContext = new Audio();
+    const output = audioContext.createMediaStreamDestination();
+    const gain = audioContext.createGain();
+    gain.gain.value = 0.08;
+    const oscillator = audioContext.createOscillator();
+    oscillator.frequency.value = 440;
+    oscillator.connect(gain).connect(output);
+    oscillator.start();
+    active.outgoing.addTrack(output.stream.getAudioTracks()[0]);
+    return audioContext.resume();
   }
 
   function check(active) {
@@ -154,8 +205,9 @@
     if (active) {
       for (const cancel of Array.from(active.cancel)) cancel();
       clearInterval(active.timer);
-      if (active.stream) active.stream.getTracks().forEach(track => track.stop());
+      active.outgoing.getTracks().forEach(track => track.stop());
       active.peers.forEach(peer => peer.close());
+      active.audioContext?.close().catch(() => {});
       $('remote').srcObject = null;
       log('Both peer connections closed; synthetic tracks stopped.');
     }
@@ -169,12 +221,15 @@
       $('status').textContent = bookmarkPrompt;
       return;
     }
-    const active = {peers:[],cancel:new Set(),channel:null,stream:null,timer:null};
+    const active = {peers:[],cancel:new Set(),channel:null,outgoing:new MediaStream(),timer:null};
+    const { audio, video, data } = testModes[mode.value];
     run = active;
     buttons();
     $('status').textContent = 'Connecting the two local peers…';
     try {
-      if (!bookmarkletMode) await loadInspector();
+      // Safari may require AudioContext.resume() to be called during the click.
+      const audioReady = audio ? startAudio(active) : undefined;
+      await Promise.all([audioReady, bookmarkletMode ? undefined : loadInspector()]);
       check(active);
       if (!window.RTCPeerConnection) throw new Error('This browser does not expose RTCPeerConnection.');
       const a = new RTCPeerConnection({iceServers:[]});
@@ -182,43 +237,51 @@
       const b = new RTCPeerConnection({iceServers:[]});
       active.peers.push(b);
       for (const [index, peer] of active.peers.entries()) {
+        peer.addEventListener('iceconnectionstatechange', () => {
+          if (run === active) connectionStatus(active);
+        });
         peer.addEventListener('connectionstatechange', () => {
           if (run !== active) return;
           log((index ? 'B' : 'A') + ' connection: ' + peer.connectionState);
-          $('status').textContent = 'A: ' + a.connectionState + ' · B: ' + b.connectionState + ' · channel: ' + active.channel.readyState;
+          connectionStatus(active);
         });
       }
       b.addEventListener('track', event => {
         if (run !== active) return;
-        $('remote').srcObject = event.streams[0] || new MediaStream([event.track]);
-        $('remote').play().catch(() => log('Video autoplay was blocked; connection stats are still available.'));
+        if (event.track.kind === 'video') {
+          $('remote').srcObject = event.streams[0] || new MediaStream([event.track]);
+          $('remote').play().catch(() => log('Video autoplay was blocked; connection stats are still available.'));
+        }
         log('B received a synthetic ' + event.track.kind + ' track.');
       });
-      b.addEventListener('datachannel', event => {
-        const echo = event.channel;
-        echo.binaryType = 'arraybuffer';
-        echo.addEventListener('message', incoming => {
-          if (run === active && echo.readyState === 'open') echo.send(incoming.data);
+      if (data) {
+        b.addEventListener('datachannel', event => {
+          const echo = event.channel;
+          echo.binaryType = 'arraybuffer';
+          echo.addEventListener('message', incoming => {
+            if (run === active && echo.readyState === 'open') echo.send(incoming.data);
+          });
         });
-      });
-      const channel = active.channel = a.createDataChannel('devtools-echo');
-      channel.binaryType = 'arraybuffer';
-      channel.addEventListener('open', () => {
-        if (run !== active) return;
-        buttons();
-        $('status').textContent = 'Connected. Synthetic video and the echo data channel are ready.';
-        log('Data channel open. Send text or binary to inspect both directions.');
-        sendText();
-      });
-      channel.addEventListener('close', buttons);
-      channel.addEventListener('message', event => { if (run === active) log('B → A (echo): ' + summary(event.data)); });
-      if (canvas.captureStream && context) {
+        const channel = active.channel = a.createDataChannel('devtools-echo');
+        channel.binaryType = 'arraybuffer';
+        channel.addEventListener('open', () => {
+          if (run !== active) return;
+          buttons();
+          connectionStatus(active);
+          log('Data channel open. Send text or binary to inspect both directions.');
+          sendText();
+        });
+        channel.addEventListener('close', buttons);
+        channel.addEventListener('message', event => { if (run === active) log('B → A (echo): ' + summary(event.data)); });
+      }
+      if (video) {
+        if (!canvas.captureStream || !context) throw new Error('This browser cannot generate synthetic video.');
         draw(0);
-        active.stream = canvas.captureStream(12);
-        active.stream.getTracks().forEach(track => a.addTrack(track, active.stream));
+        active.outgoing.addTrack(canvas.captureStream(12).getVideoTracks()[0]);
         const started = performance.now();
         active.timer = setInterval(() => draw(performance.now() - started), 80);
-      } else log('Canvas captureStream unavailable; testing the data channel only.');
+      }
+      for (const track of active.outgoing.getTracks()) a.addTrack(track, active.outgoing);
       await a.setLocalDescription(await a.createOffer());
       check(active);
       await gathered(a, active);
@@ -231,7 +294,7 @@
       check(active);
       await a.setRemoteDescription(b.localDescription);
       check(active);
-      log('Offer and answer exchanged locally. Waiting for ICE/DTLS/SCTP.');
+      log('Offer and answer exchanged locally.');
     } catch (error) {
       if (run !== active) return;
       stop();
@@ -248,6 +311,7 @@
     $('status').textContent = bookmarkPrompt;
   } else loadInspector().catch(error => { $('status').textContent = error.message; });
   $('start').addEventListener('click', start);
+  mode.addEventListener('change', buttons);
   $('stop').addEventListener('click', stop);
   $('send-text').addEventListener('click', sendText);
   $('send-binary').addEventListener('click', sendBinary);
@@ -273,6 +337,7 @@
   window.addEventListener('pagehide', stop);
   window.__webrtcDemo = {start,stop,sendText,sendBinary,get peers(){return run ? run.peers.slice() : []},get dataChannel(){return run && run.channel}};
   draw();
+  buttons();
 })();
 </script>
 </html>

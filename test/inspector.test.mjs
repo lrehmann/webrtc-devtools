@@ -120,6 +120,103 @@ test('default export preserves SDP, candidate addresses and raw reports',async t
   assert.ok(full.includes('Fixture title'));
 });
 
+test('shows and exports the selected ICE endpoints for a data-only peer',async t=>{
+  const h=setup(t), pc=new h.context.RTCPeerConnection();
+  pc.createDataChannel('data-only');
+  pc.connectionState='connected'; pc.iceConnectionState='connected';
+  pc.stats=[
+    {id:'transport',type:'transport',selectedCandidatePairId:'selected',iceState:'completed',dtlsState:'connected'},
+    {id:'selected',type:'candidate-pair',state:'succeeded',localCandidateId:'local',remoteCandidateId:'remote',currentRoundTripTime:.022},
+    {id:'local',type:'local-candidate',address:'2001:db8::7',ip:'192.0.2.9',port:5001,candidateType:'relay',protocol:'udp',relayProtocol:'tls',url:'turns:turn.example:5349?transport=tcp'},
+    {id:'remote',type:'remote-candidate',ip:'198.51.100.42',port:5002,candidateType:'srflx',protocol:'udp'},
+    {id:'other',type:'remote-candidate',address:'203.0.113.99',port:5003,candidateType:'host',protocol:'udp'}
+  ];
+  await h.tick();
+  const peer=h.snapshot().peers[0], route=peer.transports[0];
+  assert.deepEqual(peer.streams,[]);
+  assert.equal(route.selectedPairId,'selected');
+  assert.equal(route.iceState,'completed');
+  assert.equal(route.dtlsState,'connected');
+  assert.equal(route.candidatePairState,'succeeded');
+  assert.equal(route.rttMs,22);
+  assert.deepEqual(route.localEndpoint,{
+    address:'2001:db8::7',addressKind:'reported',port:5001,candidateType:'relay',protocol:'udp',
+    relayProtocol:'tls',iceServerUrl:'turns:turn.example:5349?transport=tcp'
+  });
+  assert.deepEqual(route.remoteEndpoint,{
+    address:'198.51.100.42',addressKind:'reported',port:5002,candidateType:'srflx',protocol:'udp',
+    relayProtocol:null,iceServerUrl:null
+  });
+  assert.equal(peer.stats.find(s=>s.id==='other').address,'203.0.113.99');
+  h.api.snapshot().peers[0].transports[0].localEndpoint.address='changed';
+  assert.equal(h.snapshot().peers[0].transports[0].localEndpoint.address,'2001:db8::7');
+
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  const view=root.querySelectorAll('button').find(b=>b.textContent==='Connections');
+  view.click();
+  const text=root.querySelector('main').textContent;
+  assert.equal(view.getAttribute('aria-pressed'),'true');
+  assert.match(text,/Local endpoint\[2001:db8::7\]:5001relayUDP/);
+  assert.match(text,/Remote endpoint198\.51\.100\.42:5002srflxUDP/);
+  assert.match(text,/ICE transport completed · DTLS connected · Candidate pair succeeded · ICE RTT 22\.0 ms/);
+  assert.match(text,/Local ICE server turns:turn\.example:5349\?transport=tcp/);
+  assert.match(text,/Local TURN server protocol TLS/);
+  assert.doesNotMatch(text,/203\.0\.113\.99/);
+});
+
+test('reports mDNS and withheld addresses without deriving a peer address or showing credentialed ICE URLs',async t=>{
+  const h=setup(t), pc=new h.context.RTCPeerConnection();
+  const server='turn:fixture-user:fixture-password@turn.example:3478';
+  pc.stats=[
+    {id:'transport',type:'transport',selectedCandidatePairId:'pair'},
+    {id:'pair',type:'candidate-pair',localCandidateId:'local',remoteCandidateId:'remote'},
+    {id:'local',type:'local-candidate',address:'example-obfuscated.LOCAL.',port:5001,candidateType:'relay',url:server},
+    {id:'remote',type:'remote-candidate',address:null,ip:'198.51.100.42',port:5002,candidateType:'prflx'}
+  ];
+  await h.tick();
+  const peer=h.snapshot().peers[0], route=peer.transports[0];
+  assert.equal(route.localEndpoint.addressKind,'mdns');
+  assert.equal(route.remoteEndpoint.addressKind,'unavailable');
+  assert.equal(route.remoteEndpoint.address,null);
+  assert.equal(route.localEndpoint.iceServerUrl,null);
+  assert.equal(peer.stats.find(s=>s.id==='local').url,server);
+  assert.equal(route.rttMs,null);
+  assert.equal(route.iceState,null);
+  assert.equal(route.dtlsState,null);
+
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  root.querySelectorAll('button').find(b=>b.textContent==='Connections').click();
+  const text=root.querySelector('main').textContent;
+  assert.match(text,/example-obfuscated\.LOCAL\.:5001 \(mDNS hostname\)/);
+  assert.match(text,/Address unavailable · port 5002/);
+  assert.doesNotMatch(text,/198\.51\.100\.42|fixture-password/);
+});
+
+test('keeps nominated candidates separate when a transport has no selected pair or its record is missing',async t=>{
+  const h=setup(t), pc=new h.context.RTCPeerConnection();
+  pc.stats=[
+    {id:'unselected',type:'transport',iceState:'checking'},
+    {id:'missing',type:'transport',selectedCandidatePairId:'unreported-pair'},
+    {id:'nominated',type:'candidate-pair',nominated:true,state:'succeeded',remoteCandidateId:'alternate'},
+    {id:'alternate',type:'remote-candidate',address:'203.0.113.50',port:5002,candidateType:'host'}
+  ];
+  await h.tick();
+  const [unselected,missing]=h.snapshot().peers[0].transports;
+  assert.equal(unselected.selectedPairId,null);
+  assert.equal(missing.selectedPairId,'unreported-pair');
+  for(const route of [unselected,missing]) {
+    assert.equal(route.localEndpoint,null);
+    assert.equal(route.remoteEndpoint,null);
+    assert.equal(route.candidatePairState,null);
+  }
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  root.querySelectorAll('button').find(b=>b.textContent==='Connections').click();
+  const text=root.querySelector('main').textContent;
+  assert.match(text,/No selected ICE route reported\./);
+  assert.match(text,/Candidate details unavailable/);
+  assert.doesNotMatch(text,/203\.0\.113\.50/);
+});
+
 test('RTP rates use report timestamps, interval loss, and correct second-to-ms conversions',async t=>{
   const h=setup(t), pc=new h.context.RTCPeerConnection();
   pc.stats=mediaStats(1000,1000,100,2); await h.tick();

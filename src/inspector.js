@@ -1,7 +1,7 @@
 /* WebRTC DevTools — MIT license. See README.md for scope and limitations. */
 (function () {
   "use strict";
-  const w = window, key = "__webrtcDevTools", version = "1.0.0";
+  const w = window, key = "__webrtcDevTools", version = "1.1.0";
   if (w[key] && w[key].active && w[key].show) { w[key].show(); return; }
   const Native = w.RTCPeerConnection;
   if (!Native) { w.alert("WebRTC DevTools: RTCPeerConnection is unavailable in this frame."); return; }
@@ -13,7 +13,7 @@
   const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let active = true, payloadCapture = false, eventsDropped = 0;
   let tab = "stats", dirty = true, hidden = false, peerLimitNoted = false, channelLimitNoted = false;
-  let host, root, body, status, payloadInput, timer, renderedSdp;
+  let host, root, body, status, payloadInput, timer, renderedSdp, renderedTab;
 
   // Inspector failures must never replace an application's return value or exception.
   function safely(fn) { try { return fn(); } catch (_) { return undefined; } }
@@ -41,6 +41,25 @@
   }
   function number(value) { return typeof value === "number" && Number.isFinite(value) ? value : null; }
   function milliseconds(value) { return number(value) === null ? null : value * 1000; }
+  function reportedText(value) { return typeof value === "string" ? value.trim() || null : null; }
+  function selectedEndpoint(candidate, type) {
+    if (candidate?.type !== type) return null;
+    // Use the legacy field only when the current field is absent. An explicit null can be a privacy restriction.
+    const address = reportedText(Object.hasOwn(candidate, "address") ? candidate.address : candidate.ip);
+    let addressKind = "reported";
+    if (!address) addressKind = "unavailable";
+    else if (/\.local\.?$/i.test(address)) addressKind = "mdns";
+    else if (/^(?:0\.0\.0\.0|::|(?:0{1,4}:){7}0{1,4})$/.test(address)) addressKind = "unspecified";
+    const port = Number.isInteger(candidate.port) && candidate.port > 0 && candidate.port <= 65535 ? candidate.port : null;
+    const candidateType = reportedText(candidate.candidateType);
+    const local = type === "local-candidate";
+    const serverUrl = local && (candidateType === "srflx" || candidateType === "relay") ? reportedText(candidate.url) : null;
+    // Display only standard ICE server URLs with no embedded credentials or extra parameters.
+    const iceServerUrl = serverUrl && /^(?:stuns?|turns?):(?:[a-z\d.-]+|\[[a-f\d:.]+\])(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i.test(serverUrl)
+      ? serverUrl : null;
+    return { address, addressKind, port, candidateType, protocol: reportedText(candidate.protocol),
+      relayProtocol: local && candidateType === "relay" ? reportedText(candidate.relayProtocol) : null, iceServerUrl };
+  }
   function delta(current, previous, field) {
     const a = number(current[field]), b = previous && number(previous[field]);
     return a === null || b == null || a < b ? null : a - b;
@@ -70,13 +89,16 @@
       };
     });
     rec.transports = stats.filter(s => s.type === "transport").map(s => {
-      const pair = byId.get(s.selectedCandidatePairId);
-      const local = pair && byId.get(pair.localCandidateId), remote = pair && byId.get(pair.remoteCandidateId);
+      const selectedPairId = reportedText(s.selectedCandidatePairId);
+      const selected = byId.get(selectedPairId);
+      const pair = selected?.type === "candidate-pair" ? selected : null;
+      const localEndpoint = selectedEndpoint(byId.get(pair?.localCandidateId), "local-candidate");
+      const remoteEndpoint = selectedEndpoint(byId.get(pair?.remoteCandidateId), "remote-candidate");
       return {
-        id: s.id, dtlsState: s.dtlsState || null,
-        selectedPairId: pair?.id || null,
-        localType: local?.candidateType || null, remoteType: remote?.candidateType || null,
-        protocol: local?.protocol || remote?.protocol || null,
+        id: s.id, dtlsState: reportedText(s.dtlsState), iceState: reportedText(s.iceState),
+        selectedPairId, candidatePairState: reportedText(pair?.state), localEndpoint, remoteEndpoint,
+        localType: localEndpoint?.candidateType ?? null, remoteType: remoteEndpoint?.candidateType ?? null,
+        protocol: localEndpoint?.protocol ?? remoteEndpoint?.protocol ?? null,
         rttMs: milliseconds(pair?.currentRoundTripTime),
         availableOutgoingKbps: number(pair?.availableOutgoingBitrate) === null
           ? null : pair.availableOutgoingBitrate / 1000
@@ -85,7 +107,7 @@
     rec.previous = byId;
     rec.stats = stats;
     rec.sampledAt = new Date().toISOString();
-    if (tab === "stats") dirty = true;
+    if (tab === "stats" || tab === "connections") dirty = true;
   }
   function sample(rec) {
     if (!active || rec.busy || rec.pc.signalingState === "closed") return;
@@ -215,7 +237,7 @@
           statsError: rec.statsError, stats: structuredClone(rec.stats),
           sdp: { local: pc.localDescription?.sdp || null, remote: pc.remoteDescription?.sdp || null },
           streams: rec.streams.map(s => Object.assign({}, s)),
-          transports: rec.transports.map(s => Object.assign({}, s)),
+          transports: structuredClone(rec.transports),
           channels: channels.filter(c => c.peerId === rec.id).map(c => c.id) };
         return result;
       }),
@@ -244,6 +266,15 @@
     node.addEventListener("click", fn); return node;
   }
   function display(n, decimals) { return number(n) === null ? "—" : n.toFixed(decimals || 0); }
+  function endpointAddress(endpoint) {
+    if (!endpoint) return "Candidate details unavailable";
+    const { address, port, addressKind } = endpoint;
+    if (!address) return port === null ? "Address unavailable" : "Address unavailable · port " + port;
+    const host = port !== null && address.includes(":") && !address.startsWith("[") ? "[" + address + "]" : address;
+    const portText = port === null ? "" : ":" + port;
+    const label = addressKind === "mdns" ? " (mDNS hostname)" : addressKind === "unspecified" ? " (unspecified address)" : "";
+    return host + portText + label;
+  }
   function table(headers, rows, parent) {
     const wrap = el("div", undefined, parent); wrap.className = "scroll";
     const t = el("table", undefined, wrap), head = el("tr", undefined, el("thead", undefined, t));
@@ -252,6 +283,38 @@
     for (const row of rows) {
       const tr = el("tr", undefined, tbody);
       for (const cell of row) el("td", cell == null ? "—" : String(cell), tr);
+    }
+  }
+  function renderConnections() {
+    if (!peers.length) {
+      el("p", "No peer connections observed yet.", body);
+      return;
+    }
+    el("p", "These are the routes the browser selected for WebRTC. Remote endpoints may be hosts, NAT addresses, or TURN relays. Browsers may hide addresses or report mDNS hostnames.", body);
+    for (const rec of peers) {
+      const { pc, transports } = rec;
+      const section = el("section", undefined, body);
+      el("h3", rec.id + " · " + (pc.connectionState || "unknown") + " · ICE connection " + (pc.iceConnectionState || "unknown"), section);
+      if (pc.signalingState === "closed" || rec.statsError) el("p", "Showing the last successful sample, when available.", section);
+      if (!transports.length) el("p", "No selected ICE route reported.", section);
+      transports.forEach((path, index) => {
+        const { localEndpoint, remoteEndpoint } = path;
+        el("h4", "Transport " + (index + 1) + (path.selectedPairId ? " · Selected ICE route" : ""), section);
+        const state = [path.iceState && "ICE transport " + path.iceState, path.dtlsState && "DTLS " + path.dtlsState,
+          path.candidatePairState && "Candidate pair " + path.candidatePairState,
+          path.rttMs !== null && "ICE RTT " + display(path.rttMs, 1) + " ms"].filter(Boolean).join(" · ");
+        if (state) el("p", state, section);
+        if (!path.selectedPairId) {
+          el("p", "No selected ICE route reported.", section);
+          return;
+        }
+        table(["Endpoint", "Address and port", "ICE type", "Protocol"], [
+          ["Local endpoint", endpointAddress(localEndpoint), localEndpoint?.candidateType, localEndpoint?.protocol?.toUpperCase()],
+          ["Remote endpoint", endpointAddress(remoteEndpoint), remoteEndpoint?.candidateType, remoteEndpoint?.protocol?.toUpperCase()]
+        ], section);
+        if (localEndpoint?.iceServerUrl) el("p", "Local ICE server " + localEndpoint.iceServerUrl, section);
+        if (localEndpoint?.relayProtocol) el("p", "Local TURN server protocol " + localEndpoint.relayProtocol.toUpperCase(), section);
+      });
     }
   }
   function render() {
@@ -266,17 +329,21 @@
     if (sdp && renderedSdp?.length === sdp.length && sdp.every(([local, remote], i) =>
       local === renderedSdp[i][0] && remote === renderedSdp[i][1])) return;
     renderedSdp = sdp;
+    const scrollTop = renderedTab === tab ? body.scrollTop : 0;
+    renderedTab = tab;
     body.textContent = "";
     if (tab === "stats") {
       if (!peers.length) el("p", "Waiting for a peer connection. Start a call after activating this bookmarklet, or attach a known connection from the console.", body);
       for (const rec of peers) {
         const pc = rec.pc, section = el("section", undefined, body);
         el("h3", rec.id + " · " + (pc.connectionState || pc.iceConnectionState) + " · signaling " + pc.signalingState, section);
-        for (const path of rec.transports) {
-          el("p", "ICE: " + (path.localType || "unknown") + " → " + (path.remoteType || "unknown") +
-            " / " + (path.protocol || "unknown") + " · ICE RTT " + display(path.rttMs, 1) + " ms", section);
+        const selectedRoutes = rec.transports.filter(path => path.selectedPairId);
+        for (const { remoteEndpoint, rttMs } of selectedRoutes) {
+          const route = ["Remote endpoint " + endpointAddress(remoteEndpoint), remoteEndpoint?.candidateType,
+            remoteEndpoint?.protocol?.toUpperCase(), rttMs !== null && "ICE RTT " + display(rttMs, 1) + " ms"];
+          el("p", route.filter(Boolean).join(" · "), section);
         }
-        if (!rec.transports.length) el("p", "Selected ICE route not reported yet.", section);
+        if (!selectedRoutes.length) el("p", "No selected ICE route reported.", section);
         if (rec.streams.length) table(["RTP stream", "Codec", "kbit/s", "Packets", "Lost total", "Δ loss %", "Jitter ms", "Media RTT ms"],
           rec.streams.map(s => [ (s.type === "inbound-rtp" ? "↓ " : "↑ ") + s.kind,
             s.codec, display(s.bitrateKbps, 1), display(s.packets), display(s.lost),
@@ -291,6 +358,9 @@
           [c.id + " · " + c.dc.label, c.peerId, c.dc.readyState, c.sent, c.received]), body);
       }
       el("p", "RTP bitrate excludes transport headers. Δ loss is an interval estimate. — means unavailable. First rates need two samples.", body);
+    } else if (tab === "connections") {
+      renderConnections();
+      body.scrollTop = scrollTop;
     } else if (tab === "sdp") {
       if (!peers.length) el("p", "No peer connections observed yet.", body);
       peers.forEach((rec, i) => {
@@ -315,10 +385,11 @@
   }
   function mount() {
     renderedSdp = null;
+    renderedTab = null;
     host = el("div"); host.id = "__webrtc-devtools-panel";
     host.style.cssText = "all:initial!important;position:fixed!important;right:12px!important;bottom:12px!important;z-index:2147483647!important;display:block!important;max-width:calc(100vw - 24px)!important";
     root = host.attachShadow({ mode: "open" });
-    el("style", ":host{color-scheme:dark}*{box-sizing:border-box}.panel{width:760px;max-width:calc(100vw - 24px);max-height:78vh;display:flex;flex-direction:column;background:#111a27;color:#e6edf6;border:1px solid #42516a;border-radius:12px;box-shadow:0 14px 55px #0008;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}header,.bar,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-bottom:1px solid #304057}header strong{color:#7de2cd;font-size:15px}header small{flex:1}.notice{padding:8px 12px;margin:0;color:#bccadd;font-size:11px}button{font:inherit;cursor:pointer;color:#edf4ff;background:#26384f;border:1px solid #4a607d;border-radius:5px;padding:4px 9px}button:hover,button:focus-visible{background:#375371;outline:2px solid #7de2cd}label{display:flex;align-items:center;gap:4px;font-size:11px}input{accent-color:#66dcc2}main{padding:4px 12px 12px;overflow:auto;min-height:70px}h3{font-size:12px;margin:10px 0 5px;color:#7de2cd}p{font-size:11px;color:#b8c8da;margin:7px 0}section{padding:4px 0 8px;border-bottom:1px solid #2b3c50;overflow-wrap:anywhere}small{font-size:10px;color:#b8c8da}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:10px}th,td{text-align:left;padding:5px 7px;border-bottom:1px solid #2b3c50;vertical-align:top}th{color:#b8c8da;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a111b;padding:9px;border-radius:5px;font:11px/1.5 ui-monospace,monospace;max-height:260px;overflow:auto;margin:6px 0}", root);
+    el("style", ":host{color-scheme:dark}*{box-sizing:border-box}.panel{width:760px;max-width:calc(100vw - 24px);max-height:78vh;display:flex;flex-direction:column;background:#111a27;color:#e6edf6;border:1px solid #42516a;border-radius:12px;box-shadow:0 14px 55px #0008;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}header,.bar,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-bottom:1px solid #304057}header strong{color:#7de2cd;font-size:15px}header small{flex:1}.notice{padding:8px 12px;margin:0;color:#bccadd;font-size:11px}button{font:inherit;cursor:pointer;color:#edf4ff;background:#26384f;border:1px solid #4a607d;border-radius:5px;padding:4px 9px}button:hover,button:focus-visible{background:#375371;outline:2px solid #7de2cd}button[aria-pressed=true]{background:#1b4040;border-color:#7de2cd;color:#b4f1e4}label{display:flex;align-items:center;gap:4px;font-size:11px}input{accent-color:#66dcc2}main{padding:4px 12px 12px;overflow:auto;min-height:70px}h3{font-size:12px;margin:10px 0 5px;color:#7de2cd}h4{font-size:11px;margin:10px 0 3px}p{font-size:11px;color:#b8c8da;margin:7px 0}section{padding:4px 0 8px;border-bottom:1px solid #2b3c50;overflow-wrap:anywhere}small{font-size:10px;color:#b8c8da}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:10px}th,td{text-align:left;padding:5px 7px;border-bottom:1px solid #2b3c50;vertical-align:top}th{color:#b8c8da;white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a111b;padding:9px;border-radius:5px;font:11px/1.5 ui-monospace,monospace;max-height:260px;overflow:auto;margin:6px 0}", root);
     const panel = el("div", undefined, root); panel.className = "panel";
     panel.setAttribute("role", "region"); panel.setAttribute("aria-label", "WebRTC DevTools inspector");
     const head = el("header", undefined, panel);
@@ -334,8 +405,15 @@
     button("Export JSON", bar, download);
     button("Clear events", bar, () => { clear(); render(); });
     const nav = el("nav", undefined, panel);
-    for (const [id, name] of [["stats", "Stats"], ["messages", "Messages"], ["events", "Events"], ["sdp", "SDP"]])
-      button(name, nav, () => { tab = id; dirty = true; render(); });
+    nav.setAttribute("aria-label", "Inspector views");
+    for (const [id, name] of [["stats", "Stats"], ["connections", "Connections"], ["messages", "Messages"], ["events", "Events"], ["sdp", "SDP"]]) {
+      const control = button(name, nav, () => {
+        nav.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+        control.setAttribute("aria-pressed", "true");
+        tab = id; dirty = true; render();
+      });
+      control.setAttribute("aria-pressed", String(tab === id));
+    }
     body = el("main", undefined, panel);
     (document.body || document.documentElement).appendChild(host);
   }

@@ -1,19 +1,20 @@
 # Validation record
 
-**WebRTC DevTools 1.0.0**, checked **27 November 2026**
+**WebRTC DevTools 1.1.0**, checked **27 November 2026**
 
 ## Results obtained
 
 | Check | Result |
 | --- | --- |
 | JavaScript syntax and reproducible minified build | Passed |
-| Node regression suite | **22 / 22 passed** on Node.js 23.11.0 |
-| Chromium 151.0.7922.34 | Full browser suite passed |
-| Google Chrome 158.0.8127.37 | Full browser suite passed |
-| Firefox 153.0 | Full browser suite passed |
-| Playwright WebKit 26.5 | Full browser suite passed |
+| Node regression suite | **25 / 25 passed** on Node.js 23.11.0 |
+| Installed Google Chrome 158.0.8127.37 | All four modes passed |
+| Installed Firefox 161.0 | All four modes passed using the generated bookmarklet |
+| Installed Opera 140.0.6074.36 | All four modes passed |
+| Installed Safari 27.2 | All four modes connected in a private window and showed selected routes |
+| Playwright Chromium 151.0.7922.34, Firefox 153.0, and WebKit 26.5 | Full suite passed in all three |
 
-Local browser runs used headless browsers on macOS arm64. Desktop Safari and Edge, native bookmark-bar installation, and mobile browsers remain unverified.
+Tests ran on macOS arm64. Safari withheld addresses in the private-window run while reporting the candidate type, port, and protocol. Native bookmark-bar installation and mobile browsers were outside this test run. Real TURN relay and server-reflexive connections require a separate network setup. Unit tests cover relay, IPv6, mDNS, and withheld-address cases.
 
 ## Regression coverage
 
@@ -26,17 +27,18 @@ The Node suite uses deterministic browser/RTC fixtures. It verifies the wrapper 
 - Optional previews, UTF-8/binary prefixes, leading U+FEFF preservation, typed-array byte offsets, bounded retention, and retaining earlier previews after capture is disabled.
 - Rendering untrusted message strings as text.
 - Complete SDP, ICE address fields, page context, **600 raw stats records**, and nested browser-specific fields that remain intact after changes to an earlier snapshot.
+- Selected ICE-pair lookup, derived endpoints in JSON, and clear labels for mDNS and unavailable addresses.
 - Timestamp-based bitrate, interval loss, milliseconds conversion, negative cumulative loss, repeated timestamps, and counter resets.
 - Stop without closing connections, preserving later wrappers, and ignoring late stats results after stop.
 - Document-start panel mounting, capture-state preservation after remount, stable SDP rendering, and clean failure on a nonwritable API namespace.
 
 ## Browser coverage
 
-The full suite sends text and binary messages through two connected native peer connections and checks their echoes. It measures live RTP bitrate from a synthetic canvas video stream and checks capture defaults, recorded previews, safe rendering, and continuous operation after the inspector stops.
+The full suite covers data-only, audio-only, video-only, and combined loopback. It checks text and binary echoes, live inbound and outbound RTP from a synthetic audio tone and canvas video, and the expected absence of disabled traffic types. Each case matches the inspector's selected endpoint summaries to the browser's native ICE candidate records.
 
 Every run also checks manual attachment, singleton behavior, Promise identity, native `InvalidStateError` propagation, real JSON downloads, and Hide/Show. The manual demo starts without an inspector. The suite runs the installer's complete `javascript:` URL there and confirms it can observe a new loopback connection.
 
-The normal `npm run test:browser` command and GitHub workflow require a working data-channel echo. The synthetic-video check runs wherever `canvas.captureStream()` is available. All four local runs exercised it.
+The normal `npm run test:browser` command and GitHub workflow require a working data-channel echo and report any modes skipped for a missing browser API. The three automated engines listed above exercised all four modes.
 
 ## Reproduce
 

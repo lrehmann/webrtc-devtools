@@ -11,7 +11,7 @@
   <nav><div class="wordmark"><span class="logo" aria-hidden="true"></span>WebRTC DevTools</div><span class="version">v{{VERSION}} · MIT</span></nav>
   <section class="hero">
     <h1>Inspect WebRTC <span>in your browser</span></h1>
-    <p class="lede">See live connection states, RTP counters, bitrate, ICE routes, and data-channel messages in a panel on the page.</p>
+    <p class="lede">See the network endpoints your WebRTC session uses, plus live RTP counters, bitrate, and data-channel messages, in a panel on the page.</p>
   </section>
   <section class="install" aria-labelledby="install-title">
     <div><h2 id="install-title">Install the bookmarklet</h2><p>Drag <strong>WebRTC DevTools</strong> to your bookmarks bar. On the page you want to inspect, run the bookmark <strong>before starting a call or connection</strong>. <a href="demo.html?bookmarklet=1">Test your saved bookmark</a>.</p></div>
@@ -28,7 +28,7 @@
   <section class="grid" aria-label="How to use">
     <article class="card"><h3>Run the bookmark</h3><p>Run it again to reopen the inspector. Page reloads remove the hooks.</p></article>
     <article class="card"><h3>Start or rejoin the call</h3><p>New peer connections appear automatically. For an existing connection that your app exposes, use <code>attach(pc)</code>.</p></article>
-    <article class="card"><h3>Inspect and export</h3><p>Export full browser stats, current SDP, ICE details, and retained events as JSON. Enable <strong>Capture payloads</strong> for text and hex previews.</p></article>
+    <article class="card"><h3>Inspect and export</h3><p>Open <strong>Connections</strong> to see the local and remote endpoints. Export full browser stats, SDP, ICE details, and retained events as JSON.</p></article>
   </section>
   <aside class="notice"><strong>Browser API coverage</strong><p>The inspector reads WebRTC statistics and data-channel messages in the current frame. Browser JavaScript has no raw packet or PCAP access. Some pages block bookmarklets with their security policy.</p></aside>
   <footer><a href="https://github.com/lrehmann/webrtc-devtools#readme">Documentation and source on GitHub</a><a href="https://github.com/lrehmann/webrtc-devtools/releases/latest">Release files</a></footer>

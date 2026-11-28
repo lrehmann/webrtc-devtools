@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 — 2026-11-27
+
+- Added a Connections view and structured JSON summaries for selected ICE endpoints.
+- Added four live loopback modes covering audio, video, and data channels separately and together.
+- Expanded browser tests to verify endpoint reporting and the expected traffic in each mode.
+
 ## 1.0.0 — 2026-11-27
 
 Initial release of WebRTC DevTools.

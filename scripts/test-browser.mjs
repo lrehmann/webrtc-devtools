@@ -25,8 +25,77 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`;
+const siteUrl=process.env.SITE_URL?.replace(/\/+$/, '') || origin;
 const engines={chromium,firefox,webkit};
 const names=(process.env.BROWSERS||'chromium,firefox,webkit').split(',');
+const scenarios=[
+  { mode: 'mixed', media: ['audio', 'video'], data: true },
+  { mode: 'data', media: [], data: true },
+  { mode: 'audio', media: ['audio'], data: false },
+  { mode: 'video', media: ['video'], data: false }
+];
+
+async function checkConnectedMode(page, { mode, media, data }) {
+  await page.waitForFunction(({ media, data }) => {
+    const demo = window.__webrtcDemo;
+    const snapshot = window.__webrtcDevTools?.snapshot();
+    // WebKit can keep the aggregate connectionState at "connecting" after ICE,
+    // the selected DTLS route, and application traffic are all working.
+    if (demo?.peers.length !== 2 || !demo.peers.every(peer => ['connected', 'completed'].includes(peer.iceConnectionState))) return false;
+    if (data && demo.dataChannel?.readyState !== 'open') return false;
+    if (snapshot?.peers.length !== 2 || !snapshot.peers.every(peer => peer.transports.some(route => route.selectedPairId))) return false;
+    const streams = snapshot.peers.flatMap(peer => peer.streams);
+    return media.every(kind => ['inbound-rtp', 'outbound-rtp'].every(type =>
+      streams.some(stream => stream.kind === kind && stream.type === type && stream.bytes > 0 && stream.bitrateKbps > 0)
+    ));
+  }, { media, data }, { timeout: 25000, polling: 150 });
+
+  const { snapshot, hasData } = await page.evaluate(() => ({
+    snapshot: window.__webrtcDevTools.snapshot(),
+    hasData: Boolean(window.__webrtcDemo.dataChannel)
+  }));
+  assert.equal(snapshot.peers.length, 2, `${mode} peer count`);
+  assert.equal(hasData, data, `${mode} data-channel presence`);
+  assert.equal(snapshot.channels.length, data ? 2 : 0, `${mode} inspector channel count`);
+  const actualKinds = new Set(snapshot.peers.flatMap(peer => peer.streams)
+    .filter(stream => stream.bytes > 0).map(stream => stream.kind));
+  assert.deepEqual([...actualKinds].sort(), [...media].sort(), `${mode} live RTP kinds`);
+
+  for (const peer of snapshot.peers) {
+    const raw = new Map(peer.stats.map(stat => [stat.id, stat]));
+    const selected = peer.transports.filter(route => route.selectedPairId);
+    assert.ok(selected.length > 0, `${mode} selected route on ${peer.id}`);
+    for (const route of selected) {
+      assert.equal(route.selectedPairId, raw.get(route.id)?.selectedCandidatePairId);
+      const pair = raw.get(route.selectedPairId);
+      assert.equal(pair?.type, 'candidate-pair');
+      if (pair.state) assert.equal(route.candidatePairState, pair.state);
+      for (const [side, endpoint, candidateId] of [
+        ['local', route.localEndpoint, pair.localCandidateId],
+        ['remote', route.remoteEndpoint, pair.remoteCandidateId]
+      ]) {
+        const candidate = raw.get(candidateId);
+        if (!candidate) {
+          assert.equal(endpoint, null);
+          continue;
+        }
+        assert.equal(candidate.type, `${side}-candidate`);
+        assert.ok(endpoint, `${mode} ${side} endpoint`);
+        assert.ok(['reported', 'mdns', 'unspecified', 'unavailable'].includes(endpoint.addressKind));
+        const address = Object.hasOwn(candidate, 'address') ? candidate.address : candidate.ip;
+        if (address) assert.equal(endpoint.address, address);
+        if (candidate.port > 0) assert.equal(endpoint.port, candidate.port);
+        if (candidate.candidateType) assert.equal(endpoint.candidateType, candidate.candidateType);
+      }
+    }
+  }
+
+  const inspector = page.locator('#__webrtc-devtools-panel');
+  await inspector.getByRole('button', { name: 'Connections', exact: true }).click();
+  await inspector.getByText(/^local endpoint\b/i).first().waitFor();
+  await inspector.getByText(/^remote endpoint\b/i).first().waitFor();
+}
+
 let failed=0;
 try {
   for(const name of names) {
@@ -98,9 +167,22 @@ try {
       await page.evaluate(()=>{__earlyPc.close();__webrtcDevTools.stop();});
 
       if(!process.env.BROWSER_SMOKE_ONLY) {
-      await page.goto(origin+'/demo.html');
+      await page.goto(siteUrl+'/demo.html');
+      const mediaSupport = await page.evaluate(() => ({
+        audio: typeof window.AudioContext === 'function' || typeof window.webkitAudioContext === 'function',
+        video: typeof HTMLCanvasElement.prototype.captureStream === 'function'
+      }));
+      const mixed = scenarios[0];
+      assert.equal(await page.locator('#mode').inputValue(), mixed.mode);
+      const mixedSupported = mixed.media.every(kind => mediaSupport[kind]);
+      const primary = mixedSupported ? mixed : scenarios[1];
+      if (!mixedSupported) {
+        console.log(`NOTE ${name}: mixed mode skipped because the browser lacks the ${mixed.media.filter(kind => !mediaSupport[kind]).join(' and ')} source API. Running the main data-channel checks in data mode.`);
+        await page.selectOption('#mode', primary.mode);
+      }
       await page.click('#start');
-      await page.waitForFunction(()=>window.__webrtcDemo?.dataChannel?.readyState==='open',null,{timeout:25000});
+      await checkConnectedMode(page, primary);
+      console.log(`PASS ${name}: ${primary.mode} loopback and selected ICE endpoints`);
       result=await page.evaluate(async()=>{
         const dc=__webrtcDemo.dataChannel, secret='PRIVATE_MESSAGE_DEFAULT_6175';
         let returned;
@@ -142,16 +224,11 @@ try {
       assert.ok(outbound);assert.match(outbound.preview,/bb\s*cc/i);assert.doesNotMatch(outbound.preview,/aa|dd/i);
       assert.equal(await page.locator('#__webrtc-devtools-panel').locator('img').count(),0);
 
-      const mediaAvailable=await page.evaluate(()=>typeof document.querySelector('canvas').captureStream==='function');
-      if(mediaAvailable) {
-        await page.waitForFunction(()=>__webrtcDevTools.snapshot().peers.some(p=>p.streams.some(s=>s.type==='outbound-rtp' && s.bitrateKbps>0)),null,{timeout:12000});
-      } else console.log(`NOTE ${name}: canvas.captureStream unavailable; transport tests cover data channels only.`);
       result=await page.evaluate(()=>{
         const full=__webrtcDevTools.snapshot();
         __webrtcDevTools.setPayloadCapture(false);
         return {full,retained:__webrtcDevTools.snapshot()};
       });
-      if(mediaAvailable) assert.ok(result.full.peers.some(p=>p.streams.some(s=>s.bitrateKbps>0)));
       assert.ok(result.full.peers.every(p=>p.sdp && p.stats));
       assert.ok(JSON.stringify(result.full).includes('v=0'));
       assert.ok(result.retained.events.some(e=>e.preview!==undefined));
@@ -169,11 +246,37 @@ try {
       await page.evaluate(()=>__webrtcDemo.stop());
       await page.waitForFunction(()=>__webrtcDemo.peers.length===0);
 
+      for (const scenario of scenarios.slice(1)) {
+        if (scenario.mode === primary.mode) continue;
+        if (scenario.media.some(kind => !mediaSupport[kind])) {
+          console.log(`NOTE ${name}: ${scenario.mode} mode skipped because the browser lacks the media source API.`);
+          continue;
+        }
+        await page.goto(siteUrl+'/demo.html');
+        await page.selectOption('#mode', scenario.mode);
+        await page.click('#start');
+        await checkConnectedMode(page, scenario);
+        if (scenario.data) {
+          await page.locator('#__webrtc-devtools-panel').getByRole('button', { name: 'Hide', exact: true }).click();
+          await page.click('#send-text');
+          await page.click('#send-binary');
+          await page.waitForFunction(() => {
+            const log = document.querySelector('#log').textContent;
+            return log.includes('B → A (echo): {"type":"hello"') && log.includes('B → A (echo): 16 binary bytes');
+          });
+        } else {
+          assert.ok(await page.locator('#send-text').isDisabled());
+          assert.ok(await page.locator('#send-binary').isDisabled());
+        }
+        await page.evaluate(() => window.__webrtcDemo.stop());
+        await page.waitForFunction(() => window.__webrtcDemo.peers.length === 0);
+        console.log(`PASS ${name}: ${scenario.mode} loopback and selected ICE endpoints`);
       }
-      await page.goto(origin+'/');
+      }
+      await page.goto(siteUrl+'/');
       const installUrl = await page.locator('#bookmarklet').getAttribute('href');
       assert.equal(installUrl, bookmarklet);
-      await page.goto(origin+'/demo.html?bookmarklet=1');
+      await page.goto(siteUrl+'/demo.html?bookmarklet=1');
       const demoTitle = await page.title();
       await page.click('#show-inspector');
       await page.click('#start');
@@ -189,6 +292,7 @@ try {
       assert.equal(await page.title(), demoTitle);
       assert.ok(await page.locator('#start').isVisible());
       if (!process.env.BROWSER_SMOKE_ONLY) {
+        await page.selectOption('#mode', 'data');
         await page.click('#start');
         await page.waitForFunction(() =>
           window.__webrtcDemo?.dataChannel?.readyState === 'open' &&
@@ -197,7 +301,7 @@ try {
       }
       await page.evaluate(()=>__webrtcDevTools.stop());
       assert.deepEqual(errors,[]);
-      console.log(`PASS ${name} ${browser.version()}: ${process.env.BROWSER_SMOKE_ONLY ? 'SMOKE ONLY (loopback deliberately excluded): singleton, manual attach, native Promise/error preservation, safe DOM, JSON download, hide/show, bookmarklet URL' : 'real loopback text/binary echo, media stats, payload privacy, safe DOM, singleton, manual attach, Promise identity, stop/restore, bookmarklet URL'}`);
+      console.log(`PASS ${name} ${browser.version()}: ${process.env.BROWSER_SMOKE_ONLY ? 'SMOKE ONLY (loopback deliberately excluded): singleton, manual attach, native Promise/error preservation, safe DOM, JSON download, hide/show, bookmarklet URL' : 'loopback, selected ICE endpoints, text/binary echo, supported RTP modes, payload privacy, safe DOM, singleton, manual attach, Promise identity, stop/restore, bookmarklet URL'}`);
       await context.close();
     } catch(error) {
       failed++;

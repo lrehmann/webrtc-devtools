@@ -55,7 +55,9 @@ lossPercent = 100 * deltaLost / (deltaReceived + deltaLost)
 
 It is reported only for valid nonnegative deltas and a positive denominator. The raw cumulative `packetsLost` value remains signed; late/duplicate packet accounting can make it negative or cause it to decrease. Jitter is converted from seconds to milliseconds. [Received RTP statistics](https://www.w3.org/TR/webrtc-stats/#receivedrtpstats-dict)
 
-The ICE path follows `transport.selectedCandidatePairId`. A merely nominated/succeeded pair is not silently substituted for a confirmed selected pair. Its `currentRoundTripTime` is shown as **ICE RTT**, while a linked remote-inbound RTP report's `roundTripTime` is shown as **media RTT**. These derive from different protocol measurements. [Transport and candidate-pair statistics](https://www.w3.org/TR/webrtc-stats/#transportstats-dict) · [Remote inbound RTP statistics](https://www.w3.org/TR/webrtc-stats/#remoteinboundrtpstats-dict)
+The ICE path follows `transport.selectedCandidatePairId` to its candidate pair and then to the local and remote candidate records. The Connections tab shows the addresses, ports, types, and protocols those records expose. It identifies mDNS hostnames and unspecified addresses and labels withheld addresses as unavailable. The selected route can include a TURN relay. A reported ICE server URL identifies the server used to gather a local candidate. [Transport statistics](https://www.w3.org/TR/webrtc-stats/#transportstats-dict) · [Candidate statistics](https://www.w3.org/TR/webrtc-stats/#icecandidate-dict)
+
+The selected pair's `currentRoundTripTime` appears as **ICE RTT**. A linked remote-inbound RTP report's `roundTripTime` appears as **media RTT**. [Candidate pair statistics](https://www.w3.org/TR/webrtc-stats/#candidatepair-dict) · [Remote inbound RTP statistics](https://www.w3.org/TR/webrtc-stats/#remoteinboundrtpstats-dict)
 
 The selected row set is deliberately small. The export preserves every record in each latest raw report, so browser-specific fields remain available for deeper investigation without expanding the overlay.
 

@@ -62,7 +62,7 @@ Another option is to pause at a DevTools breakpoint before the app constructs it
 | View | Information |
 | --- | --- |
 | Stats | Peer, ICE, and signaling state; per-stream RTP bytes/packet totals and interval bitrate; received cumulative loss and estimated interval loss; jitter; media RTT when reported |
-| ICE route | Local/remote candidate types, protocol, and ICE RTT for the transport's selected candidate pair |
+| Connections | Local and remote addresses, ports, candidate types, and protocol for each selected ICE route. Shows ICE and DTLS state, round-trip time, and reported ICE server information when available |
 | Data channels | Label, protocol in exports, ready state, observed sends accepted locally, and observed incoming messages |
 | Messages | Direction, timestamp, channel, payload type, byte size where measurable, optional text or hex prefix |
 | Events | Peer/channel discovery, connection state changes, negotiation calls, track events, and channel lifecycle |
@@ -70,6 +70,8 @@ Another option is to pause at a DevTools breakpoint before the app constructs it
 | JSON export | Full latest native stats reports, all derived metrics, current SDP, page URL/origin/title, channel summaries, and retained events |
 
 Unavailable metrics display `—`, not zero. Bitrate requires two valid samples. ICE RTT and media RTT are separate measurements; neither is an end-to-end application latency measurement. RTP bitrate excludes IP/UDP/other transport headers. See [technical notes](docs/TECHNICAL-NOTES.md) for the calculations and source references.
+
+The **Connections** tab shows the endpoints selected by ICE for media and data. Addresses may be IPs, privacy-masked `.local` names, or unavailable. A relay address identifies a TURN relay. The other candidates the browser reports remain available in the raw JSON stats. [WebRTC candidate statistics](https://www.w3.org/TR/webrtc-stats/#icecandidate-dict)
 
 ## Controls and retention
 
@@ -96,11 +98,11 @@ Exports can contain addresses, SDP ICE credentials, channel labels, full page UR
 
 ## Try the live demo
 
-Open the [live demo](https://lrehmann.github.io/webrtc-devtools/demo.html) and click **Start loopback**. The page loads the inspector automatically. Allow a few seconds for the connection and stats samples. If the panel covers the controls, click **Hide**, operate the demo, then click **Show inspector**.
+Open the live demo, choose **Audio, video, and data**, **Data channel only**, **Audio only**, or **Video only**, and click **Start loopback**. The page loads the inspector automatically. Allow a few seconds for the connection and stats samples. If the panel covers the controls, click **Hide**, operate the demo, then click **Show inspector**. [Live demo](https://lrehmann.github.io/webrtc-devtools/demo.html)
 
 To verify your installed bookmark, open [Test your saved bookmark](https://lrehmann.github.io/webrtc-devtools/demo.html?bookmarklet=1). Click your saved **WebRTC DevTools** bookmark to open the inspector, then click **Start loopback**.
 
-The demo connects two real peer connections inside the same tab, sends synthetic canvas video, and echoes text and binary messages. It uses `iceServers: []`, requests no microphone/camera access, and contacts no signaling/STUN/TURN service. Browser/network policy can still prevent a local WebRTC connection.
+The demo connects two real peer connections inside the same tab. It can send a synthetic audio tone, animated canvas video, and text or binary data-channel messages. It uses `iceServers: []` and runs without camera or microphone access or any external signaling, STUN, or TURN service. Browser and network policies can affect loopback.
 
 Enable **Capture payloads**, then send text and binary to inspect both directions. A single demo send creates observations at both endpoints, so the same logical message appears as a send and a receive, plus its echo.
 
@@ -123,13 +125,13 @@ rtc.version;                   // Release version.
 
 `attach()` expects a peer from the current frame. Incoming messages on old or negotiated channels require `attachChannel()` if that channel was not observed at creation. An outgoing call through the patched `RTCDataChannel.send()` can discover an otherwise unknown channel, initially without a peer association.
 
-`snapshot()` reads the most recent stats sample; it is not an asynchronous request for fresh stats. Raw reports are in `snapshot().peers[i].stats`, and descriptions in `snapshot().peers[i].sdp`. Native report types such as `data-channel`, `codec`, `candidate-pair`, and `transport` are preserved when returned by the browser.
+`snapshot()` reads the latest stats sample. Raw reports are in `snapshot().peers[i].stats`, descriptions in `snapshot().peers[i].sdp`, and selected ICE endpoint summaries in `snapshot().peers[i].transports`. The transport entries include `localEndpoint` and `remoteEndpoint` when the browser reports the corresponding candidates.
 
 ## Browser support and scope
 
 The implementation targets current desktop Chrome/Chromium, Edge, Firefox, and Safari using standard `RTCPeerConnection`, `RTCDataChannel`, and promise-based `getStats()` APIs. No `chrome.*` or other extension API is used. The core stats API is widely available, but the fields reported by individual browsers differ. [MDN compatibility reference](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/getStats)
 
-The full loopback suite passed in desktop Chromium, Google Chrome, Firefox, and Playwright WebKit on macOS. The [validation record](docs/TESTING.md) lists exact versions and remaining coverage gaps.
+The validation record lists the desktop browsers, versions, and traffic modes tested. [Browser test results](docs/TESTING.md)
 
 Known boundaries:
 
