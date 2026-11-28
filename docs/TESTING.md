@@ -34,7 +34,7 @@ The Node suite uses deterministic browser/RTC fixtures. It verifies the wrapper 
 
 The full suite sends text and binary messages through two connected native peer connections and checks their echoes. It measures live RTP bitrate from a synthetic canvas video stream and checks capture defaults, recorded previews, safe rendering, and continuous operation after the inspector stops.
 
-Every run also checks manual attachment, singleton behavior, Promise identity, native `InvalidStateError` propagation, real JSON downloads, Hide/Show, and navigation through the complete built `javascript:` URL.
+Every run also checks manual attachment, singleton behavior, Promise identity, native `InvalidStateError` propagation, real JSON downloads, and Hide/Show. The manual demo starts without an inspector. The suite runs the installer's complete `javascript:` URL there and confirms it can observe a new loopback connection.
 
 The normal `npm run test:browser` command and GitHub workflow require a working data-channel echo. The synthetic-video check runs wherever `canvas.captureStream()` is available. All four local runs exercised it.
 

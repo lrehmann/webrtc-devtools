@@ -2,15 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local loopback demo — WebRTC DevTools</title>
+<title>Live demo — WebRTC DevTools</title>
 <style>
-  :root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17272b;background:#f5f6f0;line-height:1.55}*{box-sizing:border-box}body{margin:0}main{max-width:980px;margin:0 auto;padding:28px 26px 60px}a{color:#126d55}nav{display:flex;justify-content:space-between;border-bottom:1px solid #d6dbd2;padding-bottom:20px;font-size:14px}nav strong{letter-spacing:-.025em}.eyebrow{text-transform:uppercase;font:11px ui-monospace,SFMono-Regular,monospace;letter-spacing:.12em;color:#168264;margin:36px 0 10px}h1{font-size:clamp(34px,5vw,50px);letter-spacing:-.045em;line-height:1.12;margin:0 0 20px}.lede{color:#52635d;font-size:17px;max-width:760px;margin-bottom:26px}.controls{display:flex;gap:10px;flex-wrap:wrap}button{font:600 14px ui-sans-serif,system-ui,sans-serif;border:1px solid #b9c5b9;background:white;color:#264337;padding:12px 16px;border-radius:9px;cursor:pointer}button:hover{background:#e9efe5}button.primary{background:#126d55;border-color:#126d55;color:#fff}button:disabled{opacity:.45;cursor:default}.status{padding:12px 0;color:#52635d;font:13px ui-monospace,SFMono-Regular,monospace;min-height:46px}.media{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:10px}.media figure{margin:0}canvas,video{width:100%;aspect-ratio:16/9;background:#132b2b;border-radius:12px;display:block}figcaption{font-size:13px;color:#52635d;padding-top:9px}h2{font-size:19px;letter-spacing:-.025em;margin-top:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #d6dbd2;background:#fff;border-radius:12px;padding:18px;min-height:145px;max-height:260px;overflow:auto;font:12px/1.75 ui-monospace,SFMono-Regular,monospace;color:#3c5147}.note{border-left:3px solid #168264;padding-left:15px;font-size:14px;color:#52635d;margin-top:25px}code{font:12px ui-monospace,SFMono-Regular,monospace;background:#e6ebe0;border-radius:3px;padding:2px 5px}.footer{font-size:12px;color:#607066;margin-top:30px}@media(max-width:620px){.media{grid-template-columns:1fr}main{padding:20px}.controls button{flex:1 1 42%}}
+  :root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17272b;background:#f5f6f0;line-height:1.55}*{box-sizing:border-box}body{margin:0}main{max-width:980px;margin:0 auto;padding:28px 26px 60px}a{color:#126d55}nav{display:flex;justify-content:space-between;border-bottom:1px solid #d6dbd2;padding-bottom:20px;font-size:14px}nav strong{letter-spacing:-.025em}h1{font-size:clamp(34px,5vw,50px);letter-spacing:-.045em;line-height:1.12;margin:34px 0 20px}.lede{color:#52635d;font-size:17px;max-width:760px;margin-bottom:26px}.controls{display:flex;gap:10px;flex-wrap:wrap}button{font:600 14px ui-sans-serif,system-ui,sans-serif;border:1px solid #b9c5b9;background:white;color:#264337;padding:12px 16px;border-radius:9px;cursor:pointer}button:hover{background:#e9efe5}button.primary{background:#126d55;border-color:#126d55;color:#fff}button:disabled{opacity:.45;cursor:default}.status{padding:12px 0;color:#52635d;font:13px ui-monospace,SFMono-Regular,monospace;min-height:46px}.media{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:10px}.media figure{margin:0}canvas,video{width:100%;aspect-ratio:16/9;background:#132b2b;border-radius:12px;display:block}figcaption{font-size:13px;color:#52635d;padding-top:9px}h2{font-size:19px;letter-spacing:-.025em;margin-top:32px}pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #d6dbd2;background:#fff;border-radius:12px;padding:18px;min-height:145px;max-height:260px;overflow:auto;font:12px/1.75 ui-monospace,SFMono-Regular,monospace;color:#3c5147}.note{border-left:3px solid #168264;padding-left:15px;font-size:14px;color:#52635d;margin-top:25px}code{font:12px ui-monospace,SFMono-Regular,monospace;background:#e6ebe0;border-radius:3px;padding:2px 5px}.footer{font-size:12px;color:#607066;margin-top:30px}@media(max-width:620px){.media{grid-template-columns:1fr}main{padding:20px}.controls button{flex:1 1 42%}}
 </style>
 <main>
-  <nav><strong>WebRTC DevTools / Demo</strong><a href="index.html">Install the bookmarklet ↗</a></nav>
-  <p class="eyebrow">Real WebRTC · same-tab loopback</p>
-  <h1>Two peers. One local test.</h1>
-  <p class="lede">Start a real WebRTC connection between two peers in this tab. Synthetic video and echo messages give the inspector something to measure. The inspector loads before either peer is created.</p>
+  <nav><strong>WebRTC DevTools / Demo</strong><a href="index.html">Install the bookmarklet</a></nav>
+  <h1 id="demo-title">Try WebRTC DevTools</h1>
+  <p id="demo-intro" class="lede">Click <strong>Start loopback</strong> to connect two peers in this tab. The built-in inspector shows live statistics for synthetic video and echo messages.</p>
+  <p id="bookmark-intro" class="lede" hidden>Click your saved <strong>WebRTC DevTools</strong> bookmark to open the inspector, then click <strong>Start loopback</strong>. Use the <a href="demo.html">built-in demo</a> to try the inspector before saving a bookmark.</p>
   <div class="controls">
     <button class="primary" id="start" type="button">Start loopback</button>
     <button id="send-text" type="button" disabled>Send text</button>
@@ -25,19 +25,42 @@
   </section>
   <p class="note">Enable <strong>Capture payloads</strong> in the inspector to see the sample messages, then click <strong>Send text</strong> or <strong>Send binary</strong>. Use <strong>Hide</strong> if the panel covers the demo controls; capture continues. Each outgoing sample is echoed back unchanged. These are application messages; one message can span several network packets.</p>
   <h2>Demo event log</h2>
-  <pre id="log" aria-live="polite">The local demo has not started.</pre>
+  <pre id="log" aria-live="polite">The demo has not started.</pre>
   <p class="footer">Uses <code>iceServers: []</code>. No remote STUN/TURN server, backend, account, telemetry or media-device permissions. Browser security and network policy can still prevent a loopback connection.</p>
 </main>
-<script src="src/inspector.js"></script>
 <script>
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
   const canvas = $('source');
   const context = canvas.getContext('2d');
+  const bookmarkletMode = new URLSearchParams(location.search).get('bookmarklet') === '1';
+  const bookmarkPrompt = 'Click your saved WebRTC DevTools bookmark to open the inspector.';
+  let inspectorLoad;
   let run = null;
   let serial = 0;
   const lines = [];
+
+  function loadInspector() {
+    if (window.__webrtcDevTools?.active) return Promise.resolve(window.__webrtcDevTools);
+    if (!inspectorLoad) {
+      inspectorLoad = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'dist/webrtc-devtools.min.js';
+        script.onload = () => {
+          script.remove();
+          if (window.__webrtcDevTools?.active) resolve(window.__webrtcDevTools);
+          else reject(new Error('Could not open the inspector.'));
+        };
+        script.onerror = () => {
+          script.remove();
+          reject(new Error('Could not load the inspector.'));
+        };
+        document.head.appendChild(script);
+      }).finally(() => { inspectorLoad = null; });
+    }
+    return inspectorLoad;
+  }
 
   function log(message) {
     lines.push(new Date().toLocaleTimeString() + '  ' + message);
@@ -142,11 +165,17 @@
 
   async function start() {
     if (run) return;
+    if (bookmarkletMode && !window.__webrtcDevTools?.active) {
+      $('status').textContent = bookmarkPrompt;
+      return;
+    }
     const active = {peers:[],cancel:new Set(),channel:null,stream:null,timer:null};
     run = active;
     buttons();
     $('status').textContent = 'Connecting the two local peers…';
     try {
+      if (!bookmarkletMode) await loadInspector();
+      check(active);
       if (!window.RTCPeerConnection) throw new Error('This browser does not expose RTCPeerConnection.');
       const a = new RTCPeerConnection({iceServers:[]});
       active.peers.push(a);
@@ -211,23 +240,34 @@
     }
   }
 
+  if (bookmarkletMode) {
+    document.title = 'Test your bookmark — WebRTC DevTools';
+    $('demo-title').textContent = 'Test your saved bookmark';
+    $('demo-intro').hidden = true;
+    $('bookmark-intro').hidden = false;
+    $('status').textContent = bookmarkPrompt;
+  } else loadInspector().catch(error => { $('status').textContent = error.message; });
   $('start').addEventListener('click', start);
   $('stop').addEventListener('click', stop);
   $('send-text').addEventListener('click', sendText);
   $('send-binary').addEventListener('click', sendBinary);
-  $('show-inspector').addEventListener('click', () => {
-    if (window.__webrtcDevTools && window.__webrtcDevTools.active) window.__webrtcDevTools.show();
-    else {
-      const script = document.createElement('script');
-      script.src = 'src/inspector.js';
-      script.onload = () => {
-        if (run && window.__webrtcDevTools && window.__webrtcDevTools.active) {
-          run.peers.forEach(peer => window.__webrtcDevTools.attach(peer));
-          if (run.channel) window.__webrtcDevTools.attachChannel(run.channel, run.peers[0]);
-        }
-        script.remove();
-      };
-      document.head.appendChild(script);
+  $('show-inspector').addEventListener('click', async () => {
+    if (window.__webrtcDevTools?.active) {
+      window.__webrtcDevTools.show();
+      return;
+    }
+    if (bookmarkletMode) {
+      $('status').textContent = bookmarkPrompt;
+      return;
+    }
+    try {
+      const inspector = await loadInspector();
+      if (run) {
+        run.peers.forEach(peer => inspector.attach(peer));
+        if (run.channel) inspector.attachChannel(run.channel, run.peers[0]);
+      }
+    } catch (error) {
+      $('status').textContent = error.message;
     }
   });
   window.addEventListener('pagehide', stop);

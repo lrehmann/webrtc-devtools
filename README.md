@@ -2,21 +2,25 @@
 
 A self-contained WebRTC inspector that runs from a bookmark. See live connection statistics, ICE routes, SDP, and data-channel application messages without installing an extension or adding a runtime dependency.
 
+[Install the bookmarklet](https://lrehmann.github.io/webrtc-devtools/) · [Try the live demo](https://lrehmann.github.io/webrtc-devtools/demo.html)
+
 **Exports include the complete latest browser stats reports and current local/remote SDP, including ICE candidate addresses. Nothing is redacted by the exporter.** Message previews and the event history have the capture and retention limits described below.
 
 This inspects the browser's WebRTC APIs. It **does not capture raw RTP, RTCP, UDP, or DTLS packets**, decrypt arbitrary network traffic, or generate PCAP files. Data-channel messages are application messages; one message can span multiple network packets. [WebRTC API reference](https://www.w3.org/TR/webrtc/) · [Statistics specification](https://www.w3.org/TR/webrtc-stats/) · [Data-channel guide](https://webrtc.org/getting-started/data-channels/)
 
 ## Install and use
 
-1. Download and extract the [release ZIP](https://github.com/lrehmann/webrtc-devtools/releases/latest), or clone this repository. Open [`index.html`](index.html) in your browser. The installation page works from disk. The demo runs over localhost.
-2. Drag **WebRTC DevTools** to your bookmarks bar. Alternatively, create a bookmark and paste the **entire single line** from [`dist/webrtc-devtools.bookmarklet.txt`](dist/webrtc-devtools.bookmarklet.txt) into its URL field, including `javascript:`.
+1. Open the [installer](https://lrehmann.github.io/webrtc-devtools/) in your browser.
+2. Drag **WebRTC DevTools** to your bookmarks bar. To install manually, expand **Copy the bookmarklet manually**, copy the complete line, and paste it into a new bookmark's URL field. Include `javascript:`.
 3. Open the page you want to inspect and click the bookmark **before starting its call or creating its connection**.
 4. Start the call, stream, or data-channel session. The overlay updates approximately once per second.
 5. Use **Messages**, **Events**, and **SDP** to inspect the session, or **Export JSON** to download the captured state.
 
 Do not reload the page after activation: navigation removes the hooks. Run the bookmark again to reopen a hidden or removed panel. The bookmark is idempotent while its inspector is active.
 
-Some browsers remove `javascript:` when pasted into the address bar, and some treat the whole line as a search. Editing a bookmark's URL avoids that workflow. GitHub's rendered Markdown does not serve as a bookmarklet installer; open the included installation page or host it using GitHub Pages.
+Paste the code into the bookmark's URL field. Browsers may strip `javascript:` or search for the text when pasting into the address bar.
+
+For offline installation, extract the [release ZIP](https://github.com/lrehmann/webrtc-devtools/releases/latest) and open `index.html`.
 
 ### Already connected?
 
@@ -90,15 +94,11 @@ The export contains **all currently retained data**, not every historical sample
 
 Exports can contain addresses, SDP ICE credentials, channel labels, full page URLs, and captured application data. Nothing is anonymized. This is a local debugging tool running in the page's JavaScript realm, not a protected environment for secrets from that page.
 
-## Try the local demo
+## Try the live demo
 
-Node.js 20 or later is needed for the included server and development commands. Prebuilt bookmarklet files need no Node.js or npm.
+Open the [live demo](https://lrehmann.github.io/webrtc-devtools/demo.html) and click **Start loopback**. The page loads the inspector automatically. Allow a few seconds for the connection and stats samples. If the panel covers the controls, click **Hide**, operate the demo, then click **Show inspector**.
 
-```sh
-npm run serve
-```
-
-Open `http://127.0.0.1:8080/demo.html`, click **Start loopback**, and allow a few seconds for connection establishment and two stats samples. If the panel covers the controls, click **Hide**, operate the demo, then **Show inspector**.
+To verify your installed bookmark, open [Test your saved bookmark](https://lrehmann.github.io/webrtc-devtools/demo.html?bookmarklet=1). Click your saved **WebRTC DevTools** bookmark to open the inspector, then click **Start loopback**.
 
 The demo connects two real peer connections inside the same tab, sends synthetic canvas video, and echoes text and binary messages. It uses `iceServers: []`, requests no microphone/camera access, and contacts no signaling/STUN/TURN service. Browser/network policy can still prevent a local WebRTC connection.
 
@@ -142,6 +142,8 @@ Known boundaries:
 - Stop restores a property only while it still contains the inspector's wrapper, preserving any later wrapper installed by the application or another tool.
 
 ## Build and verify
+
+The development commands require Node.js 20 or later. To serve the demo from a local checkout, run `npm run serve` and open `http://127.0.0.1:8080/demo.html`.
 
 ```sh
 npm ci

@@ -170,16 +170,31 @@ try {
       await page.waitForFunction(()=>__webrtcDemo.peers.length===0);
 
       }
-      await page.goto(origin+'/fixture');
+      await page.goto(origin+'/');
+      const installUrl = await page.locator('#bookmarklet').getAttribute('href');
+      assert.equal(installUrl, bookmarklet);
+      await page.goto(origin+'/demo.html?bookmarklet=1');
+      const demoTitle = await page.title();
+      await page.click('#show-inspector');
+      await page.click('#start');
+      assert.equal(await page.evaluate(() => !!window.__webrtcDevTools), false);
+      assert.equal(await page.evaluate(() => window.__webrtcDemo.peers.length), 0);
       // Navigate a real javascript: URL from a user-action link. This tests URI decoding
-      // and the bookmarklet's completion value, rather than just injecting source.
+      // and the bookmarklet's completion value on the manual demo.
       await page.evaluate(url=>{
         const a=document.createElement('a');a.id='run-bookmarklet';a.href=url;a.textContent='Run bookmarklet';document.body.append(a);
-      },bookmarklet);
+      },installUrl);
       await page.click('#run-bookmarklet');
       await page.waitForFunction(()=>!!window.__webrtcDevTools?.active);
-      assert.equal(await page.title(),'Fixture');
-      assert.equal(await page.locator('h1').textContent(),'Browser test fixture');
+      assert.equal(await page.title(), demoTitle);
+      assert.ok(await page.locator('#start').isVisible());
+      if (!process.env.BROWSER_SMOKE_ONLY) {
+        await page.click('#start');
+        await page.waitForFunction(() =>
+          window.__webrtcDemo?.dataChannel?.readyState === 'open' &&
+          window.__webrtcDevTools.snapshot().peers.length === 2, null, { timeout: 25000 });
+        await page.evaluate(() => __webrtcDemo.stop());
+      }
       await page.evaluate(()=>__webrtcDevTools.stop());
       assert.deepEqual(errors,[]);
       console.log(`PASS ${name} ${browser.version()}: ${process.env.BROWSER_SMOKE_ONLY ? 'SMOKE ONLY (loopback deliberately excluded): singleton, manual attach, native Promise/error preservation, safe DOM, JSON download, hide/show, bookmarklet URL' : 'real loopback text/binary echo, media stats, payload privacy, safe DOM, singleton, manual attach, Promise identity, stop/restore, bookmarklet URL'}`);
