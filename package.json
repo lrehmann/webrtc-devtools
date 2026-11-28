@@ -1,0 +1,19 @@
+{
+  "name": "webrtc-devtools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A self-contained WebRTC inspection bookmarklet with connection stats and data-channel previews.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node scripts/test-browser.mjs"
+  },
+  "devDependencies": {
+    "terser": "5.51.4",
+    "playwright": "1.62.1"
+  }
+}

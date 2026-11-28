@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A small, self-contained bookmarklet for WebRTC connection stats, ICE details and data-channel messages.">
+<title>WebRTC DevTools — inspect a connection</title>
+<style>
+  :root{font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#152225;background:#f5f6f0;line-height:1.55;font-synthesis:none}*{box-sizing:border-box}body{margin:0}main{max-width:1080px;margin:auto;padding:28px 28px 60px}a{color:#1257a1}a:hover{color:#073968}nav{display:flex;align-items:center;justify-content:space-between;padding-bottom:28px;border-bottom:1px solid #d6dbd2;gap:12px}.wordmark{font-size:16px;font-weight:750;letter-spacing:-.03em;display:flex;gap:10px;align-items:center}.logo{width:24px;height:24px;border:2px solid #168264;border-radius:8px;position:relative}.logo:after{content:"";position:absolute;inset:5px;border:2px solid #168264;border-radius:50%}.version,.eyebrow{text-transform:uppercase;font:11px ui-monospace,SFMono-Regular,monospace;letter-spacing:.11em;color:#52635d}.hero{padding:58px 0 36px;max-width:850px}h1{font-size:clamp(42px,7vw,70px);line-height:1.06;letter-spacing:-.055em;font-weight:650;margin:18px 0 24px;max-width:850px}h1 span{color:#168264}.lede{max-width:730px;font-size:19px;color:#4b5b55;line-height:1.65}.pill{display:inline-block;background:#e1eae0;color:#235c43;border-radius:50px;padding:5px 10px;font:12px ui-monospace,SFMono-Regular,monospace}.install{background:#fff;border:1px solid #d6dbd2;border-radius:18px;padding:28px;box-shadow:0 4px 0 #e5e9df;display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center}.install h2{margin:0 0 7px;font-size:22px;letter-spacing:-.025em}.install p{margin:0;color:#52635d;max-width:570px}.bookmark{display:inline-flex;align-items:center;gap:10px;text-decoration:none;background:#126d55;color:white;font-weight:650;padding:17px 23px;border-radius:11px;white-space:nowrap;box-shadow:0 3px 0 #084936}.bookmark:hover{background:#0c5b46;color:white}.bookmark span{font-size:20px}.hint{font-size:12px;text-align:center;margin-top:12px;color:#64726b}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:36px 0}.card{border-top:2px solid #ccd6cc;padding:18px 0}.number{font:12px ui-monospace,SFMono-Regular,monospace;color:#168264}.card h3{margin:9px 0;font-size:17px;letter-spacing:-.02em}.card p{margin:0;color:#52635d;font-size:14px}.notice{padding:19px 22px;border-left:3px solid #b68f36;background:#efeadc;border-radius:0 10px 10px 0;font-size:14px}.notice strong{display:block;margin-bottom:5px}.notice p{margin:0;color:#655a40}.manual{padding-top:35px}h2{font-size:23px;letter-spacing:-.025em}details{border:1px solid #d6dbd2;border-radius:12px;background:#fafbf7;padding:18px 22px}summary{cursor:pointer;font-weight:650}textarea{display:block;width:100%;min-height:145px;resize:vertical;background:#fff;border:1px solid #c7cfc5;border-radius:8px;padding:12px;font:12px/1.6 ui-monospace,SFMono-Regular,monospace;color:#314339;margin:15px 0}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:13px}.secondary,button{border:1px solid #b9c5b9;border-radius:8px;padding:10px 14px;color:#264337;background:#fff;font:600 13px inherit;cursor:pointer;text-decoration:none}.secondary:hover,button:hover{background:#edf2e9;color:#193a2b}.meta{font:12px ui-monospace,SFMono-Regular,monospace;color:#607066;margin:10px 0}.fine{font-size:13px;color:#52635d}.status{font-size:13px;color:#215f46;min-height:20px}footer{border-top:1px solid #d6dbd2;margin-top:42px;padding-top:20px;font-size:13px;color:#66736b;display:flex;gap:20px;justify-content:space-between}code{font:12px ui-monospace,SFMono-Regular,monospace;background:#e9ede4;border-radius:4px;padding:2px 5px}@media(max-width:700px){main{padding:20px}.hero{padding-top:38px}.install{grid-template-columns:1fr;padding:22px}.bookmark{justify-content:center}.grid{grid-template-columns:1fr;gap:12px}.card{padding:15px 0}.lede{font-size:17px}footer{flex-direction:column;gap:8px}}
+</style>
+<main>
+  <nav><div class="wordmark"><span class="logo" aria-hidden="true"></span>WebRTC DevTools</div><span class="version">v{{VERSION}} · MIT</span></nav>
+  <section class="hero">
+    <span class="eyebrow">Browser-native connection debugging</span>
+    <h1>Your WebRTC session.<br><span>A little more visible.</span></h1>
+    <p class="lede">Live connection states, RTP counters, bitrate, ICE routes and data-channel messages in a small panel on the page. One bookmark. No extension or runtime download.</p>
+    <span class="pill">Self-contained JavaScript · local inspection</span>
+  </section>
+  <section class="install" aria-labelledby="install-title">
+    <div><h2 id="install-title">Drag this to your bookmarks bar</h2><p>Then open the page you want to inspect and run it <strong>before starting a call or connection</strong>.</p></div>
+    <div><a class="bookmark" id="bookmarklet" href="{{BOOKMARKLET_ATTR}}"><span aria-hidden="true">↗</span> WebRTC DevTools</a><div class="hint">Drag the button to save it</div></div>
+  </section>
+  <section class="grid" aria-label="How to use">
+    <article class="card"><span class="number">01 / ARM</span><h3>Run the bookmark</h3><p>The panel hooks the page's WebRTC APIs. Run it again to reopen the panel. Page reloads remove the hooks.</p></article>
+    <article class="card"><span class="number">02 / CONNECT</span><h3>Start or rejoin the call</h3><p>New peer connections appear automatically. For an existing connection that your app exposes, use <code>attach(pc)</code>.</p></article>
+    <article class="card"><span class="number">03 / INSPECT</span><h3>Read, preview, export</h3><p>Export the latest full browser stats, current SDP, ICE details and retained events as JSON. Enable <strong>Capture payloads</strong> for bounded text and hex previews.</p></article>
+  </section>
+  <aside class="notice"><strong>Messages and statistics — no raw packet capture</strong><p>Browser JavaScript exposes WebRTC statistics and application messages, not a packet sniffer or PCAP. Existing hidden connections, other tabs and cross-origin frames are outside this bookmarklet's reach. Some pages block bookmarklets with their security policy.</p></aside>
+  <section class="manual">
+    <div class="actions"><a class="secondary" href="demo.html">Try the local loopback demo →</a><a class="secondary" href="README.md">Read the documentation</a><a class="secondary" href="dist/webrtc-devtools.min.js" download>Download minified JS</a></div>
+    <p class="fine">The demo uses two peers in this tab, synthetic canvas video and test messages. It requests no camera or microphone permission and contacts no STUN/TURN server.</p>
+    <details><summary>Copy the bookmarklet manually</summary>
+      <p class="fine">Create a bookmark named <strong>WebRTC DevTools</strong>. Replace its URL with the complete line below, including <code>javascript:</code>. On mobile browsers, edit a saved bookmark's URL if supported.</p>
+      <textarea id="code" readonly spellcheck="false" aria-label="Complete bookmarklet URL">{{BOOKMARKLET_TEXT}}</textarea>
+      <div class="actions"><button id="copy" type="button">Copy bookmarklet</button><a href="dist/webrtc-devtools.bookmarklet.txt" download>Download bookmarklet.txt</a><span id="copy-status" class="status" role="status"></span></div>
+      <p class="meta">{{MINIFIED_BYTES}} bytes minified · {{BOOKMARKLET_BYTES}} bytes in the encoded bookmark URL</p>
+      <p class="fine">For a site that connects immediately on load, use the documented early-injection workflow. Reloading after running a bookmarklet removes it.</p>
+    </details>
+  </section>
+  <footer><span>Small enough to inspect. Built on standard WebRTC APIs.</span><span>No backend · No telemetry · No third-party assets</span></footer>
+</main>
+<script>
+document.getElementById('copy').addEventListener('click',async()=>{const code=document.getElementById('code'),status=document.getElementById('copy-status');try{await navigator.clipboard.writeText(code.value);status.textContent='Copied.'}catch{code.focus();code.select();status.textContent='Code selected. Press Ctrl+C or Cmd+C to copy.'}});
+</script>
+</html>

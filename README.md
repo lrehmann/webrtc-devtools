@@ -1,0 +1,178 @@
+# WebRTC DevTools
+
+A self-contained WebRTC inspector that runs from a bookmark. See live connection statistics, ICE routes, SDP, and data-channel application messages without installing an extension or adding a runtime dependency.
+
+**Exports include the complete latest browser stats reports and current local/remote SDP, including ICE candidate addresses. Nothing is redacted by the exporter.** Message previews and the event history have the capture and retention limits described below.
+
+This inspects the browser's WebRTC APIs. It **does not capture raw RTP, RTCP, UDP, or DTLS packets**, decrypt arbitrary network traffic, or generate PCAP files. Data-channel messages are application messages; one message can span multiple network packets. [WebRTC API reference](https://www.w3.org/TR/webrtc/) · [Statistics specification](https://www.w3.org/TR/webrtc-stats/) · [Data-channel guide](https://webrtc.org/getting-started/data-channels/)
+
+## Install and use
+
+1. Download and extract the [release ZIP](https://github.com/lrehmann/webrtc-devtools/releases/latest), or clone this repository. Open [`index.html`](index.html) in your browser. The installation page works from disk. The demo runs over localhost.
+2. Drag **WebRTC DevTools** to your bookmarks bar. Alternatively, create a bookmark and paste the **entire single line** from [`dist/webrtc-devtools.bookmarklet.txt`](dist/webrtc-devtools.bookmarklet.txt) into its URL field, including `javascript:`.
+3. Open the page you want to inspect and click the bookmark **before starting its call or creating its connection**.
+4. Start the call, stream, or data-channel session. The overlay updates approximately once per second.
+5. Use **Messages**, **Events**, and **SDP** to inspect the session, or **Export JSON** to download the captured state.
+
+Do not reload the page after activation: navigation removes the hooks. Run the bookmark again to reopen a hidden or removed panel. The bookmark is idempotent while its inspector is active.
+
+Some browsers remove `javascript:` when pasted into the address bar, and some treat the whole line as a search. Editing a bookmark's URL avoids that workflow. GitHub's rendered Markdown does not serve as a bookmarklet installer; open the included installation page or host it using GitHub Pages.
+
+### Already connected?
+
+The browser does not provide a public enumeration API for every live peer connection. If the application exposes one, attach it from that frame's console:
+
+```js
+__webrtcDevTools.attach(window.pc);
+```
+
+Attach an existing data channel separately to receive its future incoming-message events:
+
+```js
+__webrtcDevTools.attachChannel(window.dc, window.pc);
+```
+
+Use your application's actual variables in place of `pc` and `dc`. These examples do not search for instances. An old peer can also be discovered when the app next calls an instrumented prototype method, but that is not guaranteed. Existing channels cannot be enumerated through a peer connection.
+
+### Connections created immediately on page load
+
+A bookmarklet cannot arrange its own execution before the next navigation. For an application you control, load the readable or minified script **before** the application scripts:
+
+```html
+<script src="/debug/webrtc-devtools.min.js"></script>
+<script src="/app.js"></script>
+```
+
+For automated debugging, install the script at document start:
+
+```js
+await context.addInitScript({ path: 'dist/webrtc-devtools.min.js' });
+const page = await context.newPage();
+await page.goto('https://your-test-app.example');
+```
+
+Another option is to pause at a DevTools breakpoint before the app constructs its first peer connection, execute the contents of `dist/webrtc-devtools.min.js` in that frame's console, and resume. Copy JavaScript without the `javascript:` prefix when using the console.
+
+## What it shows
+
+| View | Information |
+| --- | --- |
+| Stats | Peer, ICE, and signaling state; per-stream RTP bytes/packet totals and interval bitrate; received cumulative loss and estimated interval loss; jitter; media RTT when reported |
+| ICE route | Local/remote candidate types, protocol, and ICE RTT for the transport's selected candidate pair |
+| Data channels | Label, protocol in exports, ready state, observed sends accepted locally, and observed incoming messages |
+| Messages | Direction, timestamp, channel, payload type, byte size where measurable, optional text or hex prefix |
+| Events | Peer/channel discovery, connection state changes, negotiation calls, track events, and channel lifecycle |
+| SDP | Current local and remote session descriptions, without redaction |
+| JSON export | Full latest native stats reports, all derived metrics, current SDP, page URL/origin/title, channel summaries, and retained events |
+
+Unavailable metrics display `—`, not zero. Bitrate requires two valid samples. ICE RTT and media RTT are separate measurements; neither is an end-to-end application latency measurement. RTP bitrate excludes IP/UDP/other transport headers. See [technical notes](docs/TECHNICAL-NOTES.md) for the calculations and source references.
+
+## Controls and retention
+
+- **Capture payloads:** off initially. Enable before the messages you want to inspect. Text is shown as UTF-8; `ArrayBuffer` and typed-array views as hex. Disabling capture stops new previews and retains earlier previews.
+- **Export JSON:** includes the complete captured snapshot, with no redaction switch. The inspector does not upload it.
+- **Clear events:** removes the retained event log and previews. It keeps peers, channels, counters, and the latest stats.
+- **Hide:** hides the panel and continues observing. Run the bookmark again to reopen it.
+- **Stop:** removes the inspector's listeners, timer, panel, and owned hooks. It does not close your connections or channels. The last capture remains accessible through `snapshot()`; rerunning the bookmark starts a new inspector session.
+
+| Limit | Behavior |
+| --- | --- |
+| 32 observed peers | Further peers are not tracked in that inspector session; a limit event is recorded |
+| 128 observed channels | Further channels are not tracked; a limit event is recorded |
+| 300 retained events | The oldest event is replaced; `eventsDropped` records the count |
+| 100 displayed events | The Messages/Events tabs display the newest matching 100; export contains the full retained ring |
+| 1,024 bytes per payload preview | Larger messages have `truncated: true`; the preview is a prefix, not a complete message archive |
+| Blob payloads | Size and format only; the inspector does not read or convert their contents |
+| Text larger than 65,536 UTF-16 code units | Character count and optional prefix retained; `bytes: null` avoids a full size-calculation pass |
+| Stats | Every record from the latest successful native `getStats()` report is retained; historical raw reports are replaced |
+
+The export contains **all currently retained data**, not every historical sample or uncaptured payload. `sampledAt`, `capturedAt`, `limits`, `payloadCapture`, `eventsDropped`, and individual `truncated` flags make those boundaries inspectable. Enabling payload capture cannot recover earlier message contents.
+
+Exports can contain addresses, SDP ICE credentials, channel labels, full page URLs, and captured application data. Nothing is anonymized. This is a local debugging tool running in the page's JavaScript realm, not a protected environment for secrets from that page.
+
+## Try the local demo
+
+Node.js 20 or later is needed for the included server and development commands. Prebuilt bookmarklet files need no Node.js or npm.
+
+```sh
+npm run serve
+```
+
+Open `http://127.0.0.1:8080/demo.html`, click **Start loopback**, and allow a few seconds for connection establishment and two stats samples. If the panel covers the controls, click **Hide**, operate the demo, then **Show inspector**.
+
+The demo connects two real peer connections inside the same tab, sends synthetic canvas video, and echoes text and binary messages. It uses `iceServers: []`, requests no microphone/camera access, and contacts no signaling/STUN/TURN service. Browser/network policy can still prevent a local WebRTC connection.
+
+Enable **Capture payloads**, then send text and binary to inspect both directions. A single demo send creates observations at both endpoints, so the same logical message appears as a send and a receive, plus its echo.
+
+## Console API
+
+```js
+const rtc = window.__webrtcDevTools;
+
+rtc.attach(pc);                 // Returns the peer's inspector ID, or null if stopped/full.
+rtc.attachChannel(dc, pc);      // Peer argument is optional; returns the channel ID.
+rtc.setPayloadCapture(true);   // Records previews of future messages.
+rtc.snapshot();                // Plain serializable object; includes SDP and raw reports.
+rtc.export();                  // Downloads that snapshot as JSON.
+rtc.show();                    // Reopens the active panel.
+rtc.clear();                   // Clears events/previews, keeping counters and stats.
+rtc.stop();                    // Detaches; leaves the application's connections running.
+rtc.active;                    // false after stop().
+rtc.version;                   // Release version.
+```
+
+`attach()` expects a peer from the current frame. Incoming messages on old or negotiated channels require `attachChannel()` if that channel was not observed at creation. An outgoing call through the patched `RTCDataChannel.send()` can discover an otherwise unknown channel, initially without a peer association.
+
+`snapshot()` reads the most recent stats sample; it is not an asynchronous request for fresh stats. Raw reports are in `snapshot().peers[i].stats`, and descriptions in `snapshot().peers[i].sdp`. Native report types such as `data-channel`, `codec`, `candidate-pair`, and `transport` are preserved when returned by the browser.
+
+## Browser support and scope
+
+The implementation targets current desktop Chrome/Chromium, Edge, Firefox, and Safari using standard `RTCPeerConnection`, `RTCDataChannel`, and promise-based `getStats()` APIs. No `chrome.*` or other extension API is used. The core stats API is widely available, but the fields reported by individual browsers differ. [MDN compatibility reference](https://developer.mozilla.org/en-US/docs/Web/API/RTCPeerConnection/getStats)
+
+The full loopback suite passed in desktop Chromium, Google Chrome, Firefox, and Playwright WebKit on macOS. The [validation record](docs/TESTING.md) lists exact versions and remaining coverage gaps.
+
+Known boundaries:
+
+- Hooks apply to the **current frame only**. Other frames have separate globals; cross-origin frames cannot be inspected from the parent through ordinary page JavaScript.
+- Previously cached constructors/methods can bypass some discovery. Methods saved before instrumentation can bypass a wrapper entirely.
+- Data channels transferred to a worker are outside this frame's observation. WebSockets, WebTransport, HTTP signaling, and non-browser/native traffic are not inspected.
+- Content Security Policy, browser-internal pages, extension stores, managed policies, or blocked script execution may prevent the bookmarklet or its styling from running.
+- The inspector uses Shadow DOM for style isolation and text nodes for untrusted content. It cannot guarantee compatibility with pages that deliberately freeze or replace browser APIs.
+- Reading stats and instrumenting APIs adds work and changes function identity. Native arguments, return values, Promise identity, and thrown exceptions are preserved by the wrappers; this is still instrumentation.
+- Stop restores a property only while it still contains the inspector's wrapper, preserving any later wrapper installed by the application or another tool.
+
+## Build and verify
+
+```sh
+npm ci
+npm run build
+npm test
+
+# Optional real-browser integration tests; installs development-only browser engines.
+npx playwright install --with-deps chromium firefox webkit
+npm run test:browser
+```
+
+The browser test runner checks a real loopback connection. A missing engine or a failed connection fails the normal test run. See [TESTING.md](docs/TESTING.md) for the explicitly limited smoke-test mode.
+
+The build uses Terser to compress/mangle JavaScript, adds explicit `void` completion, percent-encodes the bookmark URL, and generates the static installation page. It uses no `eval`, decompressor, remote script loader, or runtime package. `dist/build-info.json` records exact byte sizes and SHA-256 hashes. Rebuild and commit `dist/` and `index.html` whenever source or installer content changes.
+
+## Repository files
+
+| File | Purpose |
+| --- | --- |
+| `src/inspector.js` | Readable source of the entire runtime |
+| `dist/webrtc-devtools.min.js` | Minified console-paste / script version |
+| `dist/webrtc-devtools.bookmarklet.txt` | Complete one-line `javascript:` bookmark URL |
+| `dist/webrtc-devtools.js` | Readable distribution copy |
+| `dist/build-info.json` | Build byte counts and checksums |
+| `index.html` / `index.template.html` | Built installer / editable installer template |
+| `demo.html` | Real local WebRTC loopback and synthetic video demo |
+| `scripts/` / `test/` | Build, local server, browser harness, and unit tests |
+| `docs/TECHNICAL-NOTES.md` | Shareable technical writeup and architecture |
+| `docs/TESTING.md` | Validation evidence and browser qualification |
+| `.github/workflows/ci.yml` | Build and test workflow |
+
+## License and inspiration
+
+[MIT](LICENSE). Independent implementation inspired by the inspection workflows of [WebRTC Inspector](https://chromewebstore.google.com/detail/webrtc-inspector/mkfhlnakkjdmoofccmabhmnplmlglngb) and [RTC Inspector](https://chromewebstore.google.com/detail/rtc-inspector/hjbcihpkkbganmcodljgbpgodkbmjnmm). No extension code is bundled or required. The second listing was unavailable during research, so this project does not claim feature parity with it.
