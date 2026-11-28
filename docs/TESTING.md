@@ -12,6 +12,7 @@
 | Installed Firefox 161.0 | All four modes passed using the generated bookmarklet |
 | Installed Opera 140.0.6074.36 | All four modes passed |
 | Installed Safari 27.2 | All four modes connected in a private window and showed selected routes |
+| Installed DuckDuckGo 1.217.0 | All four modes passed in a Fire Window. The first data-only attempt timed out during ICE gathering and passed on retry |
 | Playwright Chromium 151.0.7922.34, Firefox 153.0, and WebKit 26.5 | Full suite passed in all three |
 
 Tests ran on macOS arm64. Safari withheld addresses in the private-window run while reporting the candidate type, port, and protocol. Native bookmark-bar installation and mobile browsers were outside this test run. Real TURN relay and server-reflexive connections require a separate network setup. Unit tests cover relay, IPv6, mDNS, and withheld-address cases.
