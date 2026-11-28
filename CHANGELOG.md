@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2 — 2026-11-27
+
+- Show browser-reported `.local` aliases when both sides match the selected ICE route and the address is unavailable in stats.
+
 ## 1.1.1 — 2026-11-27
 
 - Enabled data-channel payload previews by default.

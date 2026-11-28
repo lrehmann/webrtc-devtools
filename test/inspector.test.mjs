@@ -194,11 +194,11 @@ test('shows and exports the selected ICE endpoints for a data-only peer',async t
   assert.equal(route.candidatePairState,'succeeded');
   assert.equal(route.rttMs,22);
   assert.deepEqual(route.localEndpoint,{
-    address:'2001:db8::7',addressKind:'reported',port:5001,candidateType:'relay',protocol:'udp',
+    address:'2001:db8::7',addressKind:'reported',mdnsHostname:null,addressSource:'stats',port:5001,candidateType:'relay',protocol:'udp',
     relayProtocol:'tls',iceServerUrl:'turns:turn.example:5349?transport=tcp'
   });
   assert.deepEqual(route.remoteEndpoint,{
-    address:'198.51.100.42',addressKind:'reported',port:5002,candidateType:'srflx',protocol:'udp',
+    address:'198.51.100.42',addressKind:'reported',mdnsHostname:null,addressSource:'stats',port:5002,candidateType:'srflx',protocol:'udp',
     relayProtocol:null,iceServerUrl:null
   });
   assert.equal(peer.stats.find(s=>s.id==='other').address,'203.0.113.99');
@@ -220,6 +220,7 @@ test('shows and exports the selected ICE endpoints for a data-only peer',async t
 
 test('reports mDNS and withheld addresses without deriving a peer address or showing credentialed ICE URLs',async t=>{
   const h=setup(t), pc=new h.context.RTCPeerConnection();
+  pc.sctp={transport:{iceTransport:{}}};
   const server='turn:fixture-user:fixture-password@turn.example:3478';
   pc.stats=[
     {id:'transport',type:'transport',selectedCandidatePairId:'pair'},
@@ -232,6 +233,8 @@ test('reports mDNS and withheld addresses without deriving a peer address or sho
   assert.equal(route.localEndpoint.addressKind,'mdns');
   assert.equal(route.remoteEndpoint.addressKind,'unavailable');
   assert.equal(route.remoteEndpoint.address,null);
+  assert.equal(route.remoteEndpoint.mdnsHostname,null);
+  assert.equal(route.remoteEndpoint.addressSource,null);
   assert.equal(route.localEndpoint.iceServerUrl,null);
   assert.equal(peer.stats.find(s=>s.id==='local').url,server);
   assert.equal(route.rttMs,null);
@@ -246,6 +249,112 @@ test('reports mDNS and withheld addresses without deriving a peer address or sho
   assert.match(text,/browser left the address out of its stats/);
   assert.match(text,/privacy even when the connection works/);
   assert.doesNotMatch(text,/198\.51\.100\.42|fixture-password/);
+});
+
+function aliasFixture() {
+  const local={address:'Known-Local.LOCAL.',port:45101,protocol:'udp',foundation:'local-foundation',usernameFragment:'local-fragment'};
+  const remote={port:45102,protocol:'udp',foundation:'remote-foundation',usernameFragment:'remote-fragment'};
+  return {
+    stats:[
+      {id:'transport',type:'transport',selectedCandidatePairId:'pair'},
+      {id:'pair',type:'candidate-pair',localCandidateId:'local',remoteCandidateId:'remote'},
+      {id:'local',type:'local-candidate',candidateType:'host',...local},
+      {id:'remote',type:'remote-candidate',candidateType:'host',address:null,ip:'203.0.113.42',...remote}
+    ],
+    nativePair:{
+      local:{...local,type:'host',address:'known-local.local'},
+      remote:{...remote,type:'host',address:'remote-alias.LOCAL.'}
+    }
+  };
+}
+
+test('shows and exports a uniquely matched native mDNS hostname without replacing raw stats',async t=>{
+  const { stats, nativePair }=aliasFixture();
+  const h=makeHarness(source);
+  h.PeerConnection.prototype.getSenders=function(){return this.fixtureSenders || [];};
+  h.PeerConnection.prototype.getReceivers=function(){return this.fixtureReceivers || [];};
+  h.run();
+  t.after(()=>h.api.stop());
+  const pc=new h.PeerConnection();
+  let reads=0;
+  const transport={iceTransport:{getSelectedCandidatePair(){reads++; return nativePair;}}};
+  pc.sctp={transport};
+  pc.fixtureSenders=[{transport}];
+  pc.fixtureReceivers=[{transport}];
+  pc.stats=[...stats,{id:'bundled',type:'transport',selectedCandidatePairId:'pair'}];
+  h.api.attach(pc);
+  await Promise.resolve();
+  assert.equal(reads,1);
+  const peer=h.snapshot().peers[0];
+  for(const route of peer.transports) {
+    assert.equal(route.localEndpoint.address,'Known-Local.LOCAL.');
+    assert.equal(route.localEndpoint.addressSource,'stats');
+    assert.equal(route.localEndpoint.mdnsHostname,null);
+    assert.equal(route.remoteEndpoint.address,null);
+    assert.equal(route.remoteEndpoint.addressKind,'unavailable');
+    assert.equal(route.remoteEndpoint.mdnsHostname,'remote-alias.LOCAL.');
+    assert.equal(route.remoteEndpoint.addressSource,'selected-ice-transport');
+  }
+  assert.deepEqual(peer.stats,pc.stats);
+  h.api.show('connections');
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  assert.match(root.querySelector('main').textContent,/remote-alias\.LOCAL\.:45102 \(mDNS hostname from selected ICE transport\)/);
+
+  // The media receiver reaches the same ICE transport when SCTP and senders are absent.
+  pc.sctp=null;
+  pc.fixtureSenders=[];
+  await h.tick();
+  assert.equal(reads,2);
+  assert.equal(h.snapshot().peers[0].transports[0].remoteEndpoint.mdnsHostname,'remote-alias.LOCAL.');
+});
+
+test('requires a matching selected ICE pair and a valid mDNS alias',async t=>{
+  const cases=[
+    ['local port mismatch','local','port',59999],
+    ['remote candidate type mismatch','remote','type','prflx'],
+    ['remote protocol mismatch','remote','protocol','tcp'],
+    ['known local address mismatch','local','address','other-local.local'],
+    ['remote foundation mismatch','remote','foundation','wrong-foundation'],
+    ['remote ICE generation mismatch','remote','usernameFragment','wrong-fragment'],
+    ['literal remote IP','remote','address','203.0.113.71'],
+    ['non-mDNS hostname','remote','address','host.example'],
+    ['malformed local alias','remote','address','remote/alias.local']
+  ];
+  for(const [name,side,key,value] of cases) await t.test(name,async subtest=>{
+    const h=setup(subtest), pc=new h.context.RTCPeerConnection();
+    const { stats, nativePair }=aliasFixture();
+    nativePair[side][key]=value;
+    pc.stats=stats;
+    pc.sctp={transport:{iceTransport:{getSelectedCandidatePair:()=>nativePair}}};
+    await h.tick();
+    const peer=h.snapshot().peers[0];
+    assert.equal(peer.transports[0].remoteEndpoint.mdnsHostname,null);
+    assert.equal(peer.transports[0].remoteEndpoint.addressSource,null);
+    assert.deepEqual(peer.stats,stats);
+  });
+});
+
+test('rejects multiple matching native transports or distinct selected stats pairs',async t=>{
+  const h=makeHarness(source);
+  h.PeerConnection.prototype.getSenders=function(){return this.fixtureSenders || [];};
+  h.run();
+  t.after(()=>h.api.stop());
+  const pc=new h.context.RTCPeerConnection();
+  const { stats, nativePair }=aliasFixture();
+  const transport={iceTransport:{getSelectedCandidatePair:()=>nativePair}};
+  const otherTransport={iceTransport:{getSelectedCandidatePair:()=>({...nativePair,remote:{...nativePair.remote,address:'other-alias.local'}})}};
+  pc.stats=stats;
+  pc.sctp={transport};
+  pc.fixtureSenders=[{transport:otherTransport}];
+  await h.tick();
+  assert.equal(h.snapshot().peers[0].transports[0].remoteEndpoint.mdnsHostname,null);
+
+  pc.fixtureSenders=[];
+  pc.stats=[...stats,{id:'transport-2',type:'transport',selectedCandidatePairId:'pair-2'},{...stats[1],id:'pair-2'}];
+  await h.tick();
+  const routes=h.snapshot().peers[0].transports;
+  assert.equal(routes.length,2);
+  assert.ok(routes.every(route=>route.remoteEndpoint.mdnsHostname===null));
 });
 
 test('keeps nominated candidates separate when a transport has no selected pair or its record is missing',async t=>{

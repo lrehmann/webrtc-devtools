@@ -57,6 +57,8 @@ It is reported only for valid nonnegative deltas and a positive denominator. The
 
 The ICE path follows `transport.selectedCandidatePairId` to its candidate pair and then to the local and remote candidate records. The Connections tab shows the addresses, ports, types, and protocols those records expose. It identifies mDNS hostnames and unspecified addresses and labels withheld addresses as unavailable. The selected route can include a TURN relay. A reported ICE server URL identifies the server used to gather a local candidate. [Transport statistics](https://www.w3.org/TR/webrtc-stats/#transportstats-dict) · [Candidate statistics](https://www.w3.org/TR/webrtc-stats/#icecandidate-dict)
 
+If a stats record has no address, the inspector can display a `.local` alias reported by `RTCIceTransport.getSelectedCandidatePair()`. It compares both sides of that pair against the selected stats records by port, candidate type, and protocol. Ambiguous matches leave the address unavailable. The alias is displayed as reported, with no DNS lookup. [Selected ICE candidate pair](https://www.w3.org/TR/webrtc/#dom-rtcicetransport-getselectedcandidatepair)
+
 The selected pair's `currentRoundTripTime` appears as **ICE RTT**. A linked remote-inbound RTP report's `roundTripTime` appears as **media RTT**. [Candidate pair statistics](https://www.w3.org/TR/webrtc-stats/#candidatepair-dict) · [Remote inbound RTP statistics](https://www.w3.org/TR/webrtc-stats/#remoteinboundrtpstats-dict)
 
 The selected row set is deliberately small. The export preserves every record in each latest raw report, so browser-specific fields remain available for deeper investigation without expanding the overlay.

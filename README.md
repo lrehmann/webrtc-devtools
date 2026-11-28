@@ -71,7 +71,7 @@ Another option is to pause at a DevTools breakpoint before the app constructs it
 
 Unavailable metrics display `—`, not zero. Bitrate requires two valid samples. ICE RTT and media RTT are separate measurements; neither is an end-to-end application latency measurement. RTP bitrate excludes IP/UDP/other transport headers. See [technical notes](docs/TECHNICAL-NOTES.md) for the calculations and source references.
 
-The **Connections** tab shows the endpoints selected by ICE for media and data. Browsers can omit the address for privacy while still reporting the port, candidate type, protocol, or round-trip time. A `.local` name is an mDNS alias supplied by the browser. A relay address identifies a TURN relay. The raw JSON includes every candidate record available to the page. [WebRTC candidate address statistics](https://www.w3.org/TR/webrtc-stats/#dom-rtcicecandidatestats-address)
+The **Connections** tab shows the endpoints selected by ICE for media and data. Browsers can omit the address for privacy while still reporting the port, candidate type, protocol, or round-trip time. If the browser separately supplies a `.local` hostname for the same selected route, the inspector shows it as an mDNS alias. A relay address identifies a TURN relay. The raw JSON includes every candidate record available to the page. [Candidate address statistics](https://www.w3.org/TR/webrtc-stats/#dom-rtcicecandidatestats-address) · [Selected ICE candidate pair](https://www.w3.org/TR/webrtc/#dom-rtcicetransport-getselectedcandidatepair)
 
 ## Controls and retention
 
@@ -125,7 +125,7 @@ rtc.version;                   // Release version.
 
 `attach()` expects a peer from the current frame. Incoming messages on old or negotiated channels require `attachChannel()` if that channel was not observed at creation. An outgoing call through the patched `RTCDataChannel.send()` can discover an otherwise unknown channel, initially without a peer association.
 
-`snapshot()` reads the latest stats sample. Raw reports are in `snapshot().peers[i].stats`, descriptions in `snapshot().peers[i].sdp`, and selected ICE endpoint summaries in `snapshot().peers[i].transports`. The transport entries include `localEndpoint` and `remoteEndpoint` when the browser reports the corresponding candidates.
+`snapshot()` reads the latest stats sample. Raw reports are in `snapshot().peers[i].stats`, descriptions in `snapshot().peers[i].sdp`, and selected ICE endpoint summaries in `snapshot().peers[i].transports`. The transport entries include `localEndpoint` and `remoteEndpoint` when the browser reports the corresponding candidates. A `.local` fallback appears separately as `mdnsHostname` with `addressSource: "selected-ice-transport"`.
 
 ## Browser support and scope
 

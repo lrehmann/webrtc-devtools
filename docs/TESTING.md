@@ -1,19 +1,19 @@
 # Validation record
 
-**WebRTC DevTools 1.1.1**, checked **27 November 2026**
+**WebRTC DevTools 1.1.2**, checked **27 November 2026**
 
 ## Results obtained
 
 | Check | Result |
 | --- | --- |
 | JavaScript syntax and reproducible minified build | Passed |
-| Node regression suite | **28 / 28 passed** on Node.js 23.11.0 |
-| Installed Google Chrome 158.0.8127.37 | Full 1.1.1 suite passed |
+| Node regression suite | **40 / 40 passed** on Node.js 23.11.0 |
+| Installed Google Chrome 158.0.8127.37 | Full 1.1.2 suite passed and showed native aliases in all four modes |
 | Installed Firefox 161.0 | All four 1.1.0 modes passed using the generated bookmarklet |
 | Installed Opera 140.0.6074.36 | All four 1.1.0 modes passed |
 | Installed Safari 27.2 | All four 1.1.0 modes connected in a private window and showed selected routes |
 | Installed DuckDuckGo 1.217.0 | All four 1.1.0 modes passed in a Fire Window. The first data-only attempt timed out during ICE gathering and passed on retry |
-| Playwright Chromium 151.0.7922.34, Firefox 153.0, and WebKit 26.5 | Full suite passed in all three |
+| Playwright Chromium 151.0.7922.34, Firefox 153.0, and WebKit 26.5 | Full 1.1.2 suite passed in all three. Chromium and WebKit showed native aliases. Firefox used the candidates available in stats |
 
 Tests ran on macOS arm64. Chrome and WebKit in the data-only demo left selected-candidate address fields empty or null while reporting ports. Firefox reported mDNS aliases for several host candidates. Safari withheld addresses in the private-window run while reporting the candidate type, port, and protocol. Native bookmark-bar installation and mobile browsers were outside this test run. Real TURN relay and server-reflexive connections require a separate network setup. Unit tests cover relay, IPv6, mDNS, and withheld-address cases.
 
@@ -28,7 +28,7 @@ The Node suite uses deterministic browser/RTC fixtures. It verifies the wrapper 
 - Default-on previews, UTF-8 and binary prefixes, leading U+FEFF preservation, typed-array byte offsets, and bounded Blob reads. Disabling capture keeps earlier previews and skips previews for future messages.
 - Rendering untrusted message strings as text.
 - Complete SDP, ICE address fields, page context, **600 raw stats records**, and nested browser-specific fields that remain intact after changes to an earlier snapshot.
-- Selected ICE-pair lookup, derived endpoints in JSON, and clear labels for mDNS and unavailable addresses.
+- Selected ICE-pair lookup, derived endpoints in JSON, and clear labels for mDNS and unavailable addresses. A native `.local` alias is used only when it matches the same stats route.
 - Timestamp-based bitrate, interval loss, milliseconds conversion, negative cumulative loss, repeated timestamps, and counter resets.
 - Stop without closing connections, preserving later wrappers, and ignoring late stats results after stop.
 - Document-start panel mounting, capture-state preservation after remount, stable SDP rendering, and clean failure on a nonwritable API namespace.

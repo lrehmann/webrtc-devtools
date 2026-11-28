@@ -1,7 +1,7 @@
 /* WebRTC DevTools — MIT license. See README.md for scope and limitations. */
 (function () {
   "use strict";
-  const w = window, key = "__webrtcDevTools", version = "1.1.1";
+  const w = window, key = "__webrtcDevTools", version = "1.1.2";
   if (w[key] && w[key].active && w[key].show) { w[key].show(); return; }
   const Native = w.RTCPeerConnection;
   if (!Native) { w.alert("WebRTC DevTools: RTCPeerConnection is unavailable in this frame."); return; }
@@ -11,6 +11,7 @@
   const startedAt = new Date().toISOString(), peers = [], channels = [], events = [];
   const peerMap = new WeakMap(), channelMap = new WeakMap(), restores = [], removers = [];
   const nativeStats = Native.prototype.getStats;
+  const { getSenders, getReceivers } = Native.prototype;
   const blobSlice = w.Blob?.prototype.slice, blobArrayBuffer = w.Blob?.prototype.arrayBuffer;
   const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   let active = true, payloadCapture = true, eventsDropped = 0, pendingBlobPreviews = 0;
@@ -61,8 +62,64 @@
     // Display only standard ICE server URLs with no embedded credentials or extra parameters.
     const iceServerUrl = serverUrl && /^(?:stuns?|turns?):(?:[a-z\d.-]+|\[[a-f\d:.]+\])(?::\d{1,5})?(?:\?transport=(?:udp|tcp))?$/i.test(serverUrl)
       ? serverUrl : null;
-    return { address, addressKind, port, candidateType, protocol: reportedText(candidate.protocol),
+    return { address, addressKind, mdnsHostname: null, addressSource: address ? "stats" : null,
+      port, candidateType, protocol: reportedText(candidate.protocol),
       relayProtocol: local && candidateType === "relay" ? reportedText(candidate.relayProtocol) : null, iceServerUrl };
+  }
+  function nativeSelectedPairs(pc) {
+    const dtlsTransports = [safely(() => pc.sctp?.transport)];
+    for (const getEndpoints of [getSenders, getReceivers]) {
+      const endpoints = safely(() => Reflect.apply(getEndpoints, pc, [])) || [];
+      for (const endpoint of endpoints) dtlsTransports.push(safely(() => endpoint.transport));
+    }
+    const iceTransports = new Set(dtlsTransports.map(transport => safely(() => transport?.iceTransport)).filter(Boolean));
+    return [...iceTransports].map(transport => safely(() => transport.getSelectedCandidatePair?.())).filter(Boolean);
+  }
+  function matchesCandidate(endpoint, stats, native) {
+    if (!native || endpoint.port === null || endpoint.port !== native.port ||
+        !endpoint.candidateType || endpoint.candidateType !== native.type ||
+        !endpoint.protocol || endpoint.protocol.toLowerCase() !== reportedText(native.protocol)?.toLowerCase()) return false;
+    const nativeAddress = reportedText(native.address);
+    if (endpoint.address && endpoint.addressKind !== "unspecified" && nativeAddress &&
+        endpoint.address.toLowerCase().replace(/\.$/, "") !== nativeAddress.toLowerCase().replace(/\.$/, "")) return false;
+    return ["foundation", "usernameFragment", "tcpType"].every(key => {
+      const fromStats = reportedText(stats[key]), fromNative = reportedText(native[key]);
+      return !fromStats || !fromNative || fromStats === fromNative;
+    });
+  }
+  function addSelectedHostnames(pc, transports, byId) {
+    if (!transports.some(({ localEndpoint, remoteEndpoint }) => localEndpoint && remoteEndpoint &&
+        (localEndpoint.addressKind === "unavailable" || remoteEndpoint.addressKind === "unavailable"))) return;
+    const pathsByPair = new Map();
+    for (const path of transports) {
+      if (!path.localEndpoint || !path.remoteEndpoint) continue;
+      if (!pathsByPair.has(path.selectedPairId)) pathsByPair.set(path.selectedPairId, []);
+      pathsByPair.get(path.selectedPairId).push(path);
+    }
+    const nativePairs = nativeSelectedPairs(pc);
+    const routes = [...pathsByPair].map(([pairId, paths]) => {
+      const statsPair = byId.get(pairId);
+      const [{ localEndpoint, remoteEndpoint }] = paths;
+      const localCandidate = byId.get(statsPair.localCandidateId), remoteCandidate = byId.get(statsPair.remoteCandidateId);
+      const matches = nativePairs.filter(pair => safely(() =>
+        matchesCandidate(localEndpoint, localCandidate, pair.local) && matchesCandidate(remoteEndpoint, remoteCandidate, pair.remote)));
+      return { paths, matches };
+    });
+    for (const route of routes) {
+      const [pair] = route.matches;
+      // A shared BUNDLE stats pair is one route. Every other match must be unique on both sides.
+      if (route.matches.length !== 1 || routes.some(other => other !== route && other.matches.includes(pair))) continue;
+      for (const path of route.paths) {
+        for (const [endpoint, candidate] of [[path.localEndpoint, pair.local], [path.remoteEndpoint, pair.remote]]) {
+          if (endpoint.addressKind !== "unavailable") continue;
+          const hostname = reportedText(candidate.address);
+          if (!hostname || hostname.replace(/\.$/, "").length > 253 ||
+              !/^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+local\.?$/i.test(hostname)) continue;
+          endpoint.mdnsHostname = hostname;
+          endpoint.addressSource = "selected-ice-transport";
+        }
+      }
+    }
   }
   function delta(current, previous, field) {
     const a = number(current[field]), b = previous && number(previous[field]);
@@ -108,6 +165,7 @@
           ? null : pair.availableOutgoingBitrate / 1000
       };
     });
+    safely(() => addSelectedHostnames(rec.pc, rec.transports, byId));
     rec.previous = byId;
     rec.stats = stats;
     rec.sampledAt = new Date().toISOString();
@@ -289,10 +347,11 @@
   function display(n, decimals) { return number(n) === null ? "—" : n.toFixed(decimals || 0); }
   function endpointAddress(endpoint) {
     if (!endpoint) return "Candidate details unavailable";
-    const { address, port, addressKind } = endpoint;
+    const { address, port, addressKind, mdnsHostname } = endpoint;
+    const portText = port === null ? "" : ":" + port;
+    if (mdnsHostname) return mdnsHostname + portText + " (mDNS hostname from selected ICE transport)";
     if (!address) return port === null ? "Address unavailable" : "Address unavailable · port " + port;
     const host = port !== null && address.includes(":") && !address.startsWith("[") ? "[" + address + "]" : address;
-    const portText = port === null ? "" : ":" + port;
     const label = addressKind === "mdns" ? " (mDNS hostname)" : addressKind === "unspecified" ? " (unspecified address)" : "";
     return host + portText + label;
   }
@@ -338,9 +397,9 @@
         ], section);
         const endpoints = [localEndpoint, remoteEndpoint];
         if (endpoints.includes(null)) el("p", "The browser reported a selected pair, but some candidate details are missing from this stats sample.", section);
-        if (endpoints.some(endpoint => endpoint?.addressKind === "unavailable"))
+        if (endpoints.some(endpoint => endpoint?.addressKind === "unavailable" && !endpoint.mdnsHostname))
           el("p", "Address unavailable means the browser left the address out of its stats. It can do this for privacy even when the connection works.", section);
-        if (endpoints.some(endpoint => endpoint?.addressKind === "mdns"))
+        if (endpoints.some(endpoint => endpoint?.addressKind === "mdns" || endpoint?.mdnsHostname))
           el("p", "An mDNS hostname is a privacy-preserving name the browser reports in place of a local IP address.", section);
         if (localEndpoint?.iceServerUrl) el("p", "Local ICE server " + localEndpoint.iceServerUrl, section);
         if (localEndpoint?.relayProtocol) el("p", "Local TURN server protocol " + localEndpoint.relayProtocol.toUpperCase(), section);

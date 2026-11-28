@@ -1,17 +1,17 @@
 {
-  "version": "1.1.1",
+  "version": "1.1.2",
   "files": {
     "dist/webrtc-devtools.js": {
-      "bytes": 31008,
-      "sha256": "08722e88a760ca13ac22f40252661875a69b2aea20afa8f8c88d5fe319bc7010"
+      "bytes": 34805,
+      "sha256": "a2f606f03144e2a3c5207c80c9756782de315ee1bf457adc824402ef993b3467"
     },
     "dist/webrtc-devtools.min.js": {
-      "bytes": 19361,
-      "sha256": "a7d347beddcaa43272977078e057ccb695a7be938305c5bf5b4ec1f44190ecd5"
+      "bytes": 21258,
+      "sha256": "36f19c292b9db456faba269bafea3c66b50b688409c8399ce3627dbed56fd9d2"
     },
     "dist/webrtc-devtools.bookmarklet.txt": {
-      "bytes": 27297,
-      "sha256": "6ab39361f9acbc3fb3664bf1d4a8a8644e8be768bc06aac5f886ea095484f494"
+      "bytes": 29928,
+      "sha256": "ce753b36969993c5835ee392b9b1e514a68610e5a1d5af980f3ae03828935e8f"
     }
   }
 }

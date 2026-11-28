@@ -34,6 +34,32 @@ const scenarios=[
   { mode: 'audio', media: ['audio'], data: false },
   { mode: 'video', media: ['video'], data: false }
 ];
+const endpointSides = ['local', 'remote'];
+const mdnsHostnamePattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+local\.?$/i;
+const unspecifiedAddress = /^(?:0\.0\.0\.0|::|(?:0{1,4}:){7}0{1,4})$/;
+
+function statsAddress(candidate) {
+  return Object.hasOwn(candidate, 'address') ? candidate.address : candidate.ip;
+}
+
+function sameRoute(statsPath, nativePair) {
+  return endpointSides.every(side => {
+    const fromStats = statsPath[side];
+    const fromIce = nativePair[side];
+    if (!fromStats?.candidateType || !fromStats.protocol || !fromStats.port || !fromIce) return false;
+    if (fromStats.port !== fromIce.port || fromStats.candidateType !== fromIce.type ||
+        fromStats.protocol.toLowerCase() !== fromIce.protocol?.toLowerCase()) return false;
+    const address = statsAddress(fromStats)?.trim();
+    const hostname = value => value.trim().toLowerCase().replace(/\.$/, '');
+    if (address && !unspecifiedAddress.test(address) && fromIce.address &&
+        hostname(address) !== hostname(fromIce.address)) return false;
+    return ['foundation', 'usernameFragment', 'tcpType'].every(field => {
+      const statsValue = fromStats[field]?.trim();
+      const nativeValue = fromIce[field]?.trim();
+      return !statsValue || !nativeValue || statsValue === nativeValue;
+    });
+  });
+}
 
 async function checkConnectedMode(page, { mode, media, data }) {
   try {
@@ -64,10 +90,30 @@ async function checkConnectedMode(page, { mode, media, data }) {
     throw new Error(`${mode} loopback did not report the expected traffic: ${JSON.stringify(observed)}`, { cause: error });
   }
 
-  const { snapshot, hasData } = await page.evaluate(() => ({
-    snapshot: window.__webrtcDevTools.snapshot(),
-    hasData: Boolean(window.__webrtcDemo.dataChannel)
-  }));
+  const { snapshot, hasData, browserIce } = await page.evaluate(() => {
+    const devtools = window.__webrtcDevTools;
+    const demo = window.__webrtcDemo;
+    const pickCandidate = candidate => {
+      if (!candidate) return null;
+      const { address, port, protocol, type, foundation, usernameFragment, tcpType } = candidate;
+      return { address, port, protocol, type, foundation, usernameFragment, tcpType };
+    };
+    const browserIce = Object.fromEntries(demo.peers.map(peer => {
+      const dtls = [peer.sctp?.transport, ...peer.getSenders().map(sender => sender.transport),
+        ...peer.getReceivers().map(receiver => receiver.transport)];
+      const iceTransports = new Set(dtls.map(transport => transport?.iceTransport).filter(Boolean));
+      const selectedPairs = [];
+      let canReadSelectedPair = false;
+      for (const transport of iceTransports) {
+        if (typeof transport.getSelectedCandidatePair !== 'function') continue;
+        canReadSelectedPair = true;
+        const pair = transport.getSelectedCandidatePair();
+        if (pair) selectedPairs.push({ local: pickCandidate(pair.local), remote: pickCandidate(pair.remote) });
+      }
+      return [devtools.attach(peer), { canReadSelectedPair, selectedPairs }];
+    }));
+    return { snapshot: devtools.snapshot(), hasData: Boolean(demo.dataChannel), browserIce };
+  });
   assert.equal(snapshot.peers.length, 2, `${mode} peer count`);
   assert.equal(hasData, data, `${mode} data-channel presence`);
   assert.equal(snapshot.channels.length, data ? 2 : 0, `${mode} inspector channel count`);
@@ -75,20 +121,29 @@ async function checkConnectedMode(page, { mode, media, data }) {
     .filter(stream => stream.bytes > 0).map(stream => stream.kind));
   assert.deepEqual([...actualKinds].sort(), [...media].sort(), `${mode} live RTP kinds`);
 
+  const aliases = [];
   for (const peer of snapshot.peers) {
     const raw = new Map(peer.stats.map(stat => [stat.id, stat]));
     const selected = peer.transports.filter(route => route.selectedPairId);
     assert.ok(selected.length > 0, `${mode} selected route on ${peer.id}`);
-    for (const route of selected) {
+    const selectedStatsPaths = selected.map(route => {
       assert.equal(route.selectedPairId, raw.get(route.id)?.selectedCandidatePairId);
       const pair = raw.get(route.selectedPairId);
       assert.equal(pair?.type, 'candidate-pair');
       if (pair.state) assert.equal(route.candidatePairState, pair.state);
-      for (const [side, endpoint, candidateId] of [
-        ['local', route.localEndpoint, pair.localCandidateId],
-        ['remote', route.remoteEndpoint, pair.remoteCandidateId]
-      ]) {
-        const candidate = raw.get(candidateId);
+      return { route, local: raw.get(pair.localCandidateId), remote: raw.get(pair.remoteCandidateId) };
+    });
+    assert.ok(browserIce[peer.id], `${mode} observed native peer ${peer.id}`);
+    for (const statsPath of selectedStatsPaths) {
+      const matchingPairs = browserIce[peer.id].selectedPairs.filter(pair => sameRoute(statsPath, pair));
+      const [nativePair] = matchingPairs;
+      const matchesOneStatsPair = nativePair && selectedStatsPaths.every(path =>
+        path.route.selectedPairId === statsPath.route.selectedPairId || !sameRoute(path, nativePair)
+      );
+      const matched = matchingPairs.length === 1 && matchesOneStatsPair ? nativePair : null;
+      for (const side of endpointSides) {
+        const candidate = statsPath[side];
+        const endpoint = statsPath.route[`${side}Endpoint`];
         if (!candidate) {
           assert.equal(endpoint, null);
           continue;
@@ -96,10 +151,20 @@ async function checkConnectedMode(page, { mode, media, data }) {
         assert.equal(candidate.type, `${side}-candidate`);
         assert.ok(endpoint, `${mode} ${side} endpoint`);
         assert.ok(['reported', 'mdns', 'unspecified', 'unavailable'].includes(endpoint.addressKind));
-        const address = Object.hasOwn(candidate, 'address') ? candidate.address : candidate.ip;
-        if (address) assert.equal(endpoint.address, address);
+        const address = statsAddress(candidate)?.trim() || null;
+        assert.ok(endpoint.address === address, `${mode} ${side} endpoint keeps its original stats address`);
         if (candidate.port > 0) assert.equal(endpoint.port, candidate.port);
         if (candidate.candidateType) assert.equal(endpoint.candidateType, candidate.candidateType);
+        const nativeAddress = matched?.[side].address?.trim();
+        const expectedAlias = !address && nativeAddress?.replace(/\.$/, '').length <= 253 &&
+          mdnsHostnamePattern.test(nativeAddress) ? nativeAddress : null;
+        assert.ok(endpoint.mdnsHostname === expectedAlias, `${mode} ${side} alias must match one exact native pair`);
+        const expectedSource = expectedAlias ? 'selected-ice-transport' : address ? 'stats' : null;
+        assert.equal(endpoint.addressSource, expectedSource, `${mode} ${side} address source`);
+        if (expectedAlias) {
+          assert.equal(endpoint.addressKind, 'unavailable');
+          aliases.push(expectedAlias);
+        }
       }
     }
   }
@@ -108,6 +173,15 @@ async function checkConnectedMode(page, { mode, media, data }) {
   await inspector.getByRole('button', { name: 'Connections', exact: true }).click();
   await inspector.getByText(/^local endpoint\b/i).first().waitFor();
   await inspector.getByText(/^remote endpoint\b/i).first().waitFor();
+  if (aliases.length) {
+    const label = '(mDNS hostname from selected ICE transport)';
+    await inspector.getByText(label).first().waitFor();
+    const display = await inspector.locator('main').textContent();
+    assert.ok(aliases.every(alias => display.includes(alias)), `${mode} shows the confirmed aliases in Connections`);
+  }
+  const availability = Object.values(browserIce).some(peer => peer.canReadSelectedPair)
+    ? `${aliases.length} exact native mDNS aliases` : 'native selected-pair API unavailable';
+  console.log(`INFO ${mode}: ${availability}`);
 }
 
 let failed=0;
