@@ -36,19 +36,33 @@ const scenarios=[
 ];
 
 async function checkConnectedMode(page, { mode, media, data }) {
-  await page.waitForFunction(({ media, data }) => {
-    const demo = window.__webrtcDemo;
-    const snapshot = window.__webrtcDevTools?.snapshot();
-    // WebKit can keep the aggregate connectionState at "connecting" after ICE,
-    // the selected DTLS route, and application traffic are all working.
-    if (demo?.peers.length !== 2 || !demo.peers.every(peer => ['connected', 'completed'].includes(peer.iceConnectionState))) return false;
-    if (data && demo.dataChannel?.readyState !== 'open') return false;
-    if (snapshot?.peers.length !== 2 || !snapshot.peers.every(peer => peer.transports.some(route => route.selectedPairId))) return false;
-    const streams = snapshot.peers.flatMap(peer => peer.streams);
-    return media.every(kind => ['inbound-rtp', 'outbound-rtp'].every(type =>
-      streams.some(stream => stream.kind === kind && stream.type === type && stream.bytes > 0 && stream.bitrateKbps > 0)
-    ));
-  }, { media, data }, { timeout: 25000, polling: 150 });
+  try {
+    await page.waitForFunction(({ media, data }) => {
+      const demo = window.__webrtcDemo;
+      const snapshot = window.__webrtcDevTools?.snapshot();
+      // WebKit can keep the aggregate connectionState at "connecting" after ICE,
+      // the selected DTLS route, and application traffic are all working.
+      if (demo?.peers.length !== 2 || !demo.peers.every(peer => ['connected', 'completed'].includes(peer.iceConnectionState))) return false;
+      if (data && demo.dataChannel?.readyState !== 'open') return false;
+      if (snapshot?.peers.length !== 2 || !snapshot.peers.every(peer => peer.transports.some(route => route.selectedPairId))) return false;
+      const streams = snapshot.peers.flatMap(peer => peer.streams);
+      return media.every(kind => ['inbound-rtp', 'outbound-rtp'].every(type =>
+        streams.some(stream => stream.kind === kind && stream.type === type && stream.bytes > 0 && stream.bitrateKbps > 0)
+      ));
+    }, { media, data }, { timeout: 25000, polling: 150 });
+  } catch (error) {
+    const observed = await page.evaluate(() => ({
+      status: document.querySelector('#status')?.textContent,
+      channel: window.__webrtcDemo?.dataChannel?.readyState,
+      peers: window.__webrtcDevTools?.snapshot().peers.map(peer => ({
+        ice: peer.iceConnectionState,
+        connection: peer.connectionState,
+        selected: peer.transports.some(route => route.selectedPairId),
+        streams: peer.streams.map(({ kind, type, bytes, bitrateKbps }) => ({ kind, type, bytes, bitrateKbps }))
+      }))
+    }));
+    throw new Error(`${mode} loopback did not report the expected traffic: ${JSON.stringify(observed)}`, { cause: error });
+  }
 
   const { snapshot, hasData } = await page.evaluate(() => ({
     snapshot: window.__webrtcDevTools.snapshot(),

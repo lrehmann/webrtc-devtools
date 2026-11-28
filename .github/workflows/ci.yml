@@ -21,6 +21,16 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Start virtual audio output for headless Firefox
+        run: |
+          if ! command -v pactl >/dev/null || ! command -v pulseaudio >/dev/null; then
+            sudo apt-get install -y pulseaudio pulseaudio-utils
+          fi
+          if ! pactl info >/dev/null 2>&1; then
+            pulseaudio --start --exit-idle-time=-1
+          fi
+          pactl load-module module-null-sink sink_name=webrtc_ci rate=48000
+          pactl set-default-sink webrtc_ci
       - run: npm run test:browser
       - name: Check generated files are committed
         run: git diff --exit-code -- dist index.html
