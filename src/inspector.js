@@ -1,19 +1,21 @@
 /* WebRTC DevTools — MIT license. See README.md for scope and limitations. */
 (function () {
   "use strict";
-  const w = window, key = "__webrtcDevTools", version = "1.1.0";
+  const w = window, key = "__webrtcDevTools", version = "1.1.1";
   if (w[key] && w[key].active && w[key].show) { w[key].show(); return; }
   const Native = w.RTCPeerConnection;
   if (!Native) { w.alert("WebRTC DevTools: RTCPeerConnection is unavailable in this frame."); return; }
 
-  const limits = { peers: 32, channels: 128, events: 300, previewBytes: 1024 };
+  const limits = { peers: 32, channels: 128, events: 300, previewBytes: 1024, pendingBlobPreviews: 16 };
+  const views = new Map([["stats", "Stats"], ["connections", "Connections"], ["messages", "Messages"], ["events", "Events"], ["sdp", "SDP"]]);
   const startedAt = new Date().toISOString(), peers = [], channels = [], events = [];
   const peerMap = new WeakMap(), channelMap = new WeakMap(), restores = [], removers = [];
   const nativeStats = Native.prototype.getStats;
+  const blobSlice = w.Blob?.prototype.slice, blobArrayBuffer = w.Blob?.prototype.arrayBuffer;
   const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-  let active = true, payloadCapture = false, eventsDropped = 0;
+  let active = true, payloadCapture = true, eventsDropped = 0, pendingBlobPreviews = 0;
   let tab = "stats", dirty = true, hidden = false, peerLimitNoted = false, channelLimitNoted = false;
-  let host, root, body, status, payloadInput, timer, renderedSdp, renderedTab;
+  let host, root, body, status, payloadInput, nav, timer, renderedSdp, renderedTab;
 
   // Inspector failures must never replace an application's return value or exception.
   function safely(fn) { try { return fn(); } catch (_) { return undefined; } }
@@ -24,8 +26,10 @@
   function record(detail) {
     if (!active) return;
     if (events.length === limits.events) { events.shift(); eventsDropped++; }
-    events.push(Object.assign({ time: new Date().toISOString() }, detail));
+    const entry = Object.assign({ time: new Date().toISOString() }, detail);
+    events.push(entry);
     dirty = true;
+    return entry;
   }
   function patch(object, name, make) {
     const descriptor = Object.getOwnPropertyDescriptor(object, name);
@@ -147,6 +151,23 @@
     sample(rec);
     return rec;
   }
+  function hexPreview(view) {
+    return Array.from(view, byte => byte.toString(16).padStart(2, "0")).join(" ");
+  }
+  function readBlobPreview(blob, entry) {
+    if (!blobSlice || !blobArrayBuffer || pendingBlobPreviews >= limits.pendingBlobPreviews) return;
+    pendingBlobPreviews++;
+    Promise.resolve().then(() => {
+      if (!active || !events.includes(entry)) return null;
+      const prefix = Reflect.apply(blobSlice, blob, [0, limits.previewBytes]);
+      return Reflect.apply(blobArrayBuffer, prefix, []);
+    }).then(buffer => {
+      if (buffer === null || !active || !events.includes(entry)) return;
+      entry.preview = hexPreview(new Uint8Array(buffer));
+      entry.truncated = entry.bytes > buffer.byteLength;
+      dirty = true;
+    }).catch(() => {}).finally(() => { pendingBlobPreviews--; });
+  }
   // Do not coerce unknown objects: native send() already performs its own Web IDL conversion.
   function describe(data) {
     if (typeof data === "string") {
@@ -178,12 +199,11 @@
     if (view) {
       const result = { format: "binary", bytes: view.byteLength };
       if (payloadCapture) {
-        result.preview = Array.from(view.subarray(0, limits.previewBytes), b => b.toString(16).padStart(2, "0")).join(" ");
+        result.preview = hexPreview(view.subarray(0, limits.previewBytes));
         result.truncated = view.byteLength > limits.previewBytes;
       }
       return result;
     }
-    // Metadata only for Blob: avoid async reads and retain no full payload references.
     if (typeof Blob !== "undefined" && data instanceof Blob) return { format: "blob", bytes: data.size };
     return { format: "uninspected", bytes: null };
   }
@@ -194,7 +214,8 @@
     rec[outgoing ? "sent" : "received"]++;
     if (detail.bytes !== null) rec[outgoing ? "bytesSent" : "bytesReceived"] += detail.bytes;
     else rec[outgoing ? "unknownSizeSent" : "unknownSizeReceived"]++;
-    record(Object.assign({ kind: "message", peerId: rec.peerId, channelId: rec.id, direction }, detail));
+    const entry = record(Object.assign({ kind: "message", peerId: rec.peerId, channelId: rec.id, direction }, detail));
+    if (payloadCapture && detail.format === "blob") readBlobPreview(data, entry);
   }
   function attachChannel(dc, pc) {
     if (!active) return null;
@@ -290,13 +311,16 @@
       el("p", "No peer connections observed yet.", body);
       return;
     }
-    el("p", "These are the routes the browser selected for WebRTC. Remote endpoints may be hosts, NAT addresses, or TURN relays. Browsers may hide addresses or report mDNS hostnames.", body);
+    el("p", "These are the network endpoints reported for selected WebRTC routes. The remote endpoint can be a host, a NAT address, or a TURN relay.", body);
     for (const rec of peers) {
       const { pc, transports } = rec;
       const section = el("section", undefined, body);
       el("h3", rec.id + " · " + (pc.connectionState || "unknown") + " · ICE connection " + (pc.iceConnectionState || "unknown"), section);
       if (pc.signalingState === "closed" || rec.statsError) el("p", "Showing the last successful sample, when available.", section);
-      if (!transports.length) el("p", "No selected ICE route reported.", section);
+      const noRoute = pc.iceConnectionState === "new" || pc.iceConnectionState === "checking"
+        ? "No selected ICE route reported. ICE may still be connecting."
+        : "No selected ICE route reported. This view needs the browser to identify a selected pair in its statistics.";
+      if (!transports.length) el("p", noRoute, section);
       transports.forEach((path, index) => {
         const { localEndpoint, remoteEndpoint } = path;
         el("h4", "Transport " + (index + 1) + (path.selectedPairId ? " · Selected ICE route" : ""), section);
@@ -305,13 +329,19 @@
           path.rttMs !== null && "ICE RTT " + display(path.rttMs, 1) + " ms"].filter(Boolean).join(" · ");
         if (state) el("p", state, section);
         if (!path.selectedPairId) {
-          el("p", "No selected ICE route reported.", section);
+          el("p", noRoute, section);
           return;
         }
         table(["Endpoint", "Address and port", "ICE type", "Protocol"], [
           ["Local endpoint", endpointAddress(localEndpoint), localEndpoint?.candidateType, localEndpoint?.protocol?.toUpperCase()],
           ["Remote endpoint", endpointAddress(remoteEndpoint), remoteEndpoint?.candidateType, remoteEndpoint?.protocol?.toUpperCase()]
         ], section);
+        const endpoints = [localEndpoint, remoteEndpoint];
+        if (endpoints.includes(null)) el("p", "The browser reported a selected pair, but some candidate details are missing from this stats sample.", section);
+        if (endpoints.some(endpoint => endpoint?.addressKind === "unavailable"))
+          el("p", "Address unavailable means the browser left the address out of its stats. It can do this for privacy even when the connection works.", section);
+        if (endpoints.some(endpoint => endpoint?.addressKind === "mdns"))
+          el("p", "An mDNS hostname is a privacy-preserving name the browser reports in place of a local IP address.", section);
         if (localEndpoint?.iceServerUrl) el("p", "Local ICE server " + localEndpoint.iceServerUrl, section);
         if (localEndpoint?.relayProtocol) el("p", "Local TURN server protocol " + localEndpoint.relayProtocol.toUpperCase(), section);
       });
@@ -370,7 +400,7 @@
       });
     } else {
       const selected = events.filter(e => tab !== "messages" || e.kind === "message");
-      if (tab === "messages") el("p", payloadCapture ? "Payload previews enabled (1 KiB prefix). Blob payloads show size only." : "Capture off for new messages. Enable capture to record text or hex previews; existing previews are retained.", body);
+      if (tab === "messages") el("p", payloadCapture ? "Text and hex previews are on, up to 1 KiB per data-channel message. Blob previews load separately." : "Capture is off for new messages. Turn it on to record text and hex previews. Earlier previews stay in the log.", body);
       if (!selected.length) el("p", "No matching events yet.", body);
       for (const e of selected.slice(-100).reverse()) {
         const box = el("section", undefined, body);
@@ -396,30 +426,31 @@
     el("strong", "WebRTC DevTools", head); status = el("small", "", head);
     button("Hide", head, () => { hidden = true; host.style.setProperty("display", "none", "important"); });
     button("Stop", head, stop);
-    el("p", "Browser statistics + data-channel messages, not raw packets. Current frame only. Run before creating connections. Hide keeps recording; Stop detaches.", panel).className = "notice";
+    el("p", "Run before creating connections in this frame. Open Messages for data-channel previews. Hide keeps recording. Stop detaches.", panel).className = "notice";
     const bar = el("div", undefined, panel); bar.className = "bar";
     const payloadLabel = el("label", undefined, bar);
     payloadInput = el("input", undefined, payloadLabel); payloadInput.type = "checkbox"; payloadInput.checked = payloadCapture;
-    payloadLabel.appendChild(document.createTextNode("Capture payloads"));
+    payloadLabel.appendChild(document.createTextNode("Capture payload previews"));
     payloadInput.addEventListener("change", () => { setPayloadCapture(payloadInput.checked); render(); });
     button("Export JSON", bar, download);
     button("Clear events", bar, () => { clear(); render(); });
-    const nav = el("nav", undefined, panel);
+    nav = el("nav", undefined, panel);
     nav.setAttribute("aria-label", "Inspector views");
-    for (const [id, name] of [["stats", "Stats"], ["connections", "Connections"], ["messages", "Messages"], ["events", "Events"], ["sdp", "SDP"]]) {
-      const control = button(name, nav, () => {
-        nav.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
-        control.setAttribute("aria-pressed", "true");
-        tab = id; dirty = true; render();
-      });
+    for (const [id, name] of views) {
+      const control = button(name, nav, () => show(id));
+      control.setAttribute("data-view", id);
       control.setAttribute("aria-pressed", String(tab === id));
     }
     body = el("main", undefined, panel);
     (document.body || document.documentElement).appendChild(host);
   }
-  function show() {
+  function show(view) {
     if (!active) return;
+    if (views.has(view)) tab = view;
+    if (!document.documentElement) return;
     if (!host?.isConnected) mount();
+    nav.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+    nav.querySelector('[data-view="' + tab + '"]').setAttribute("aria-pressed", "true");
     hidden = false; host.style.setProperty("display", "block", "important"); dirty = true; render();
   }
   function clear() { events.length = 0; eventsDropped = 0; dirty = true; }

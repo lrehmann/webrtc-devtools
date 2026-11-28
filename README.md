@@ -64,18 +64,18 @@ Another option is to pause at a DevTools breakpoint before the app constructs it
 | Stats | Peer, ICE, and signaling state; per-stream RTP bytes/packet totals and interval bitrate; received cumulative loss and estimated interval loss; jitter; media RTT when reported |
 | Connections | Local and remote addresses, ports, candidate types, and protocol for each selected ICE route. Shows ICE and DTLS state, round-trip time, and reported ICE server information when available |
 | Data channels | Label, protocol in exports, ready state, observed sends accepted locally, and observed incoming messages |
-| Messages | Direction, timestamp, channel, payload type, byte size where measurable, optional text or hex prefix |
+| Messages | Direction, timestamp, channel, payload type, byte size where measurable, and a text or hex preview by default |
 | Events | Peer/channel discovery, connection state changes, negotiation calls, track events, and channel lifecycle |
 | SDP | Current local and remote session descriptions, without redaction |
 | JSON export | Full latest native stats reports, all derived metrics, current SDP, page URL/origin/title, channel summaries, and retained events |
 
 Unavailable metrics display `—`, not zero. Bitrate requires two valid samples. ICE RTT and media RTT are separate measurements; neither is an end-to-end application latency measurement. RTP bitrate excludes IP/UDP/other transport headers. See [technical notes](docs/TECHNICAL-NOTES.md) for the calculations and source references.
 
-The **Connections** tab shows the endpoints selected by ICE for media and data. Addresses may be IPs, privacy-masked `.local` names, or unavailable. A relay address identifies a TURN relay. The other candidates the browser reports remain available in the raw JSON stats. [WebRTC candidate statistics](https://www.w3.org/TR/webrtc-stats/#icecandidate-dict)
+The **Connections** tab shows the endpoints selected by ICE for media and data. Browsers can omit the address for privacy while still reporting the port, candidate type, protocol, or round-trip time. A `.local` name is an mDNS alias supplied by the browser. A relay address identifies a TURN relay. The raw JSON includes every candidate record available to the page. [WebRTC candidate address statistics](https://www.w3.org/TR/webrtc-stats/#dom-rtcicecandidatestats-address)
 
 ## Controls and retention
 
-- **Capture payloads:** off initially. Enable before the messages you want to inspect. Text is shown as UTF-8; `ArrayBuffer` and typed-array views as hex. Disabling capture stops new previews and retains earlier previews.
+- **Capture payload previews:** on by default. Open **Messages** to see UTF-8 text and hexadecimal binary previews for data-channel traffic. Turning capture off stops previews for future messages and keeps earlier previews.
 - **Export JSON:** includes the complete captured snapshot, with no redaction switch. The inspector does not upload it.
 - **Clear events:** removes the retained event log and previews. It keeps peers, channels, counters, and the latest stats.
 - **Hide:** hides the panel and continues observing. Run the bookmark again to reopen it.
@@ -88,7 +88,7 @@ The **Connections** tab shows the endpoints selected by ICE for media and data. 
 | 300 retained events | The oldest event is replaced; `eventsDropped` records the count |
 | 100 displayed events | The Messages/Events tabs display the newest matching 100; export contains the full retained ring |
 | 1,024 bytes per payload preview | Larger messages have `truncated: true`; the preview is a prefix, not a complete message archive |
-| Blob payloads | Size and format only; the inspector does not read or convert their contents |
+| Blob payloads | The same hex prefix is read asynchronously. When the read fails or all 16 preview slots are busy, size and format are still recorded |
 | Text larger than 65,536 UTF-16 code units | Character count and optional prefix retained; `bytes: null` avoids a full size-calculation pass |
 | Stats | Every record from the latest successful native `getStats()` report is retained; historical raw reports are replaced |
 
@@ -104,7 +104,7 @@ To verify your installed bookmark, open [Test your saved bookmark](https://lrehm
 
 The demo connects two real peer connections inside the same tab. It can send a synthetic audio tone, animated canvas video, and text or binary data-channel messages. It uses `iceServers: []` and runs without camera or microphone access or any external signaling, STUN, or TURN service. Browser and network policies can affect loopback.
 
-Enable **Capture payloads**, then send text and binary to inspect both directions. A single demo send creates observations at both endpoints, so the same logical message appears as a send and a receive, plus its echo.
+Send text or binary and click **Show messages** to see previews in both directions. A single demo send creates observations at both endpoints, so the same logical message appears as a send and a receive, plus its echo.
 
 ## Console API
 
@@ -113,10 +113,10 @@ const rtc = window.__webrtcDevTools;
 
 rtc.attach(pc);                 // Returns the peer's inspector ID, or null if stopped/full.
 rtc.attachChannel(dc, pc);      // Peer argument is optional; returns the channel ID.
-rtc.setPayloadCapture(true);   // Records previews of future messages.
+rtc.setPayloadCapture(false);  // Keeps future payloads out of the event log.
 rtc.snapshot();                // Plain serializable object; includes SDP and raw reports.
 rtc.export();                  // Downloads that snapshot as JSON.
-rtc.show();                    // Reopens the active panel.
+rtc.show('messages');          // Reopens the panel on Messages.
 rtc.clear();                   // Clears events/previews, keeping counters and stats.
 rtc.stop();                    // Detaches; leaves the application's connections running.
 rtc.active;                    // false after stop().

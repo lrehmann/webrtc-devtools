@@ -58,17 +58,24 @@ test('message event observers leave application handlers and event data unchange
   assert.equal(h.snapshot().channels[0].received,1);
 });
 
-test('payload previews are optional and bounded; disabling retains earlier captures',async t=>{
+test('payload previews start enabled and stay bounded; disabling keeps earlier previews',async t=>{
   const h=setup(t), pc=new h.context.RTCPeerConnection(), dc=pc.createDataChannel('privacy');
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  const checkbox=root.querySelector('input');
+  assert.equal(checkbox.checked,true);
+  assert.equal(h.snapshot().payloadCapture,true);
   const secret='UNIQUE_PAYLOAD_SECRET';
   dc.send(secret);
-  assert.ok(!JSON.stringify(h.snapshot()).includes(secret));
-  h.api.setPayloadCapture(true); dc.send(secret);
   assert.ok(JSON.stringify(h.snapshot()).includes(secret));
   dc.send('x'.repeat(10000));
   const previews=h.snapshot().events.filter(e=>typeof e.preview==='string');
-  assert.ok(previews.every(e=>e.preview.length<5000),'captured previews stay bounded');
-  h.api.setPayloadCapture(false); dc.send('FUTURE_UNCAPTURED_SECRET'); await h.tick();
+  assert.equal(previews.findLast(e=>e.direction==='out').preview.length,1024);
+  h.api.show('messages');
+  assert.match(root.querySelector('main').textContent,/UNIQUE_PAYLOAD_SECRET/);
+  checkbox.checked=false;
+  checkbox.dispatchEvent({type:'change'});
+  assert.equal(h.snapshot().payloadCapture,false);
+  dc.send('FUTURE_UNCAPTURED_SECRET'); await h.tick();
   assert.ok(JSON.stringify(h.snapshot()).includes(secret));
   assert.ok(!JSON.stringify(h.snapshot()).includes('FUTURE_UNCAPTURED_SECRET'));
   h.api.clear();
@@ -83,6 +90,53 @@ test('binary preview respects typed array byte offset and length',t=>{
   assert.equal(event.bytes,2);
   assert.match(event.preview,/bb\s*cc/i);
   assert.doesNotMatch(event.preview,/aa|dd/i);
+});
+
+test('Blob previews read only a bounded prefix and leave the native payload intact',async t=>{
+  const h=setup(t), pc=new h.context.RTCPeerConnection(), dc=pc.createDataChannel('blob');
+  const payload=new Blob([new Uint8Array(1024).fill(0xab),new Uint8Array([0xfe,0xff])]);
+  dc.send(payload);
+  assert.equal(dc.messages[0],payload);
+  assert.equal(h.snapshot().events.findLast(e=>e.kind==='message').preview,undefined);
+  await new Promise(setImmediate);
+  await h.tick();
+  const event=h.snapshot().events.findLast(e=>e.kind==='message');
+  assert.equal(event.format,'blob');
+  assert.equal(event.bytes,1026);
+  assert.equal(event.truncated,true);
+  assert.equal(event.preview,Array(1024).fill('ab').join(' '));
+});
+
+test('Blob preview work stays bounded and leaves cleared or stopped sessions alone',async t=>{
+  const h=makeHarness(source), reads=[];
+  class HeldBlob extends Blob {
+    arrayBuffer() { return new Promise(resolve=>reads.push(resolve)); }
+  }
+  h.context.Blob=HeldBlob;
+  h.run();
+  t.after(()=>h.api.stop());
+  const pc=new h.context.RTCPeerConnection(), dc=pc.createDataChannel('held-blob');
+  const payload=new HeldBlob(['a']);
+  h.api.setPayloadCapture(false);
+  dc.send(payload);
+  await h.tick();
+  assert.equal(reads.length,0);
+  h.api.setPayloadCapture(true);
+  for(let index=0;index<30;index++) dc.send(payload);
+  await h.tick();
+  assert.equal(reads.length,16);
+  h.api.clear();
+  for(const resolve of reads.splice(0)) resolve(new Uint8Array([0x61]).buffer);
+  await h.tick();
+  assert.equal(h.snapshot().events.length,0);
+
+  dc.send(payload);
+  await h.tick();
+  assert.equal(reads.length,1);
+  h.api.stop();
+  reads[0](new Uint8Array([0x61]).buffer);
+  await h.tick();
+  assert.equal(h.snapshot().events.findLast(e=>e.kind==='message').preview,undefined);
 });
 
 test('text previews preserve a leading U+FEFF character', t => {
@@ -189,6 +243,8 @@ test('reports mDNS and withheld addresses without deriving a peer address or sho
   const text=root.querySelector('main').textContent;
   assert.match(text,/example-obfuscated\.LOCAL\.:5001 \(mDNS hostname\)/);
   assert.match(text,/Address unavailable · port 5002/);
+  assert.match(text,/browser left the address out of its stats/);
+  assert.match(text,/privacy even when the connection works/);
   assert.doesNotMatch(text,/198\.51\.100\.42|fixture-password/);
 });
 
@@ -302,11 +358,25 @@ test('document-start install mounts once the DOM exists',t=>{
 
 test('remount retains the payload capture checkbox state',t=>{
   const h=setup(t);
-  h.api.setPayloadCapture(true);
+  h.api.setPayloadCapture(false);
   h.document.getElementById('__webrtc-devtools-panel').remove();
   h.api.show();
   const inputs=h.document.getElementById('__webrtc-devtools-panel').shadowRoot.querySelectorAll('input');
-  assert.equal(inputs[0].checked,true);
+  assert.equal(inputs[0].checked,false);
+});
+
+test('show can select a known view and preserves it on later calls',t=>{
+  const h=setup(t);
+  const root=h.document.getElementById('__webrtc-devtools-panel').shadowRoot;
+  const activeView=()=>root.querySelector('[aria-pressed="true"]').textContent;
+  assert.equal(activeView(),'Stats');
+  h.api.show('messages');
+  assert.equal(activeView(),'Messages');
+  h.api.show();
+  h.api.show('unknown');
+  assert.equal(activeView(),'Messages');
+  h.api.show('connections');
+  assert.equal(activeView(),'Connections');
 });
 
 test('an immutable occupied namespace leaves native APIs untouched',()=>{

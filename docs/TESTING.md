@@ -1,21 +1,21 @@
 # Validation record
 
-**WebRTC DevTools 1.1.0**, checked **27 November 2026**
+**WebRTC DevTools 1.1.1**, checked **27 November 2026**
 
 ## Results obtained
 
 | Check | Result |
 | --- | --- |
 | JavaScript syntax and reproducible minified build | Passed |
-| Node regression suite | **25 / 25 passed** on Node.js 23.11.0 |
-| Installed Google Chrome 158.0.8127.37 | All four modes passed |
-| Installed Firefox 161.0 | All four modes passed using the generated bookmarklet |
-| Installed Opera 140.0.6074.36 | All four modes passed |
-| Installed Safari 27.2 | All four modes connected in a private window and showed selected routes |
-| Installed DuckDuckGo 1.217.0 | All four modes passed in a Fire Window. The first data-only attempt timed out during ICE gathering and passed on retry |
+| Node regression suite | **28 / 28 passed** on Node.js 23.11.0 |
+| Installed Google Chrome 158.0.8127.37 | Full 1.1.1 suite passed |
+| Installed Firefox 161.0 | All four 1.1.0 modes passed using the generated bookmarklet |
+| Installed Opera 140.0.6074.36 | All four 1.1.0 modes passed |
+| Installed Safari 27.2 | All four 1.1.0 modes connected in a private window and showed selected routes |
+| Installed DuckDuckGo 1.217.0 | All four 1.1.0 modes passed in a Fire Window. The first data-only attempt timed out during ICE gathering and passed on retry |
 | Playwright Chromium 151.0.7922.34, Firefox 153.0, and WebKit 26.5 | Full suite passed in all three |
 
-Tests ran on macOS arm64. Safari withheld addresses in the private-window run while reporting the candidate type, port, and protocol. Native bookmark-bar installation and mobile browsers were outside this test run. Real TURN relay and server-reflexive connections require a separate network setup. Unit tests cover relay, IPv6, mDNS, and withheld-address cases.
+Tests ran on macOS arm64. Chrome and WebKit in the data-only demo left selected-candidate address fields empty or null while reporting ports. Firefox reported mDNS aliases for several host candidates. Safari withheld addresses in the private-window run while reporting the candidate type, port, and protocol. Native bookmark-bar installation and mobile browsers were outside this test run. Real TURN relay and server-reflexive connections require a separate network setup. Unit tests cover relay, IPv6, mDNS, and withheld-address cases.
 
 ## Regression coverage
 
@@ -25,7 +25,7 @@ The Node suite uses deterministic browser/RTC fixtures. It verifies the wrapper 
 - Existing peer/channel attachment and original Promise identity.
 - Exactly-once native `send()` invocation, argument identity, return values, and exceptions.
 - Application `onmessage` preservation.
-- Optional previews, UTF-8/binary prefixes, leading U+FEFF preservation, typed-array byte offsets, bounded retention, and retaining earlier previews after capture is disabled.
+- Default-on previews, UTF-8 and binary prefixes, leading U+FEFF preservation, typed-array byte offsets, and bounded Blob reads. Disabling capture keeps earlier previews and skips previews for future messages.
 - Rendering untrusted message strings as text.
 - Complete SDP, ICE address fields, page context, **600 raw stats records**, and nested browser-specific fields that remain intact after changes to an earlier snapshot.
 - Selected ICE-pair lookup, derived endpoints in JSON, and clear labels for mDNS and unavailable addresses.
@@ -37,7 +37,7 @@ The Node suite uses deterministic browser/RTC fixtures. It verifies the wrapper 
 
 The full suite covers data-only, audio-only, video-only, and combined loopback. It checks text and binary echoes, live inbound and outbound RTP from a synthetic audio tone and canvas video, and the expected absence of disabled traffic types. Each case matches the inspector's selected endpoint summaries to the browser's native ICE candidate records.
 
-Every run also checks manual attachment, singleton behavior, Promise identity, native `InvalidStateError` propagation, real JSON downloads, and Hide/Show. The manual demo starts without an inspector. The suite runs the installer's complete `javascript:` URL there and confirms it can observe a new loopback connection.
+Every run also checks the demo's Show messages shortcut, default text and hex previews, asynchronous Blob previews, capture toggling, and real JSON downloads. The manual demo starts without an inspector. The suite runs the installer's complete `javascript:` URL there and confirms it can observe a new loopback connection.
 
 The normal `npm run test:browser` command and GitHub workflow require a working data-channel echo and report any modes skipped for a missing browser API. The three automated engines listed above exercised all four modes.
 

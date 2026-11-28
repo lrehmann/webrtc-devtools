@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 — 2026-11-27
+
+- Enabled data-channel payload previews by default.
+- Added bounded hex previews for Blob messages and a Show messages shortcut on the demo.
+- Clarified when selected endpoint addresses are unavailable.
+
 ## 1.1.0 — 2026-11-27
 
 - Added a Connections view and structured JSON summaries for selected ICE endpoints.

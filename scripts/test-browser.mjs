@@ -152,7 +152,6 @@ try {
           try {Reflect.apply(send,__earlyDc,['while connecting']);failures.push('no error');}
           catch(error) {failures.push(error.name+':'+error.message);}
         }
-        __webrtcDevTools.setPayloadCapture(true);
         const event=new MessageEvent('message',{data:'<img src=x onerror="window.__fixtureExecuted=true">'});
         let sameEvent=false;
         __earlyDc.onmessage=actual=>{sameEvent=actual===event;};
@@ -162,6 +161,7 @@ try {
       assert.equal(result.failures[0],result.failures[1]);
       assert.match(result.failures[0],/^InvalidStateError:/);
       assert.equal(result.sameEvent,true);
+      assert.equal(result.snapshot.payloadCapture,true);
       assert.ok(result.snapshot.peers[0].sdp.local.startsWith('v=0'));
       assert.ok(Array.isArray(result.snapshot.peers[0].stats));
       await page.locator('#__webrtc-devtools-panel').getByRole('button',{name:'Messages',exact:true}).click();
@@ -197,55 +197,81 @@ try {
       await page.click('#start');
       await checkConnectedMode(page, primary);
       console.log(`PASS ${name}: ${primary.mode} loopback and selected ICE endpoints`);
-      result=await page.evaluate(async()=>{
-        const dc=__webrtcDemo.dataChannel, secret='PRIVATE_MESSAGE_DEFAULT_6175';
-        let returned;
-        const echoed=new Promise((resolve,reject)=>{
-          const handler=e=>{if(e.data===secret){clearTimeout(timer);dc.removeEventListener('message',handler);resolve(e.data);}};
-          const timer=setTimeout(()=>{dc.removeEventListener('message',handler);reject(new Error('Text echo timed out after 8 seconds.'));},8000);
-          dc.addEventListener('message',handler);
-          try {returned=dc.send(secret);}
-          catch(error) {clearTimeout(timer);dc.removeEventListener('message',handler);reject(error);}
-        });
-        const received=await echoed;
-        return {returned:returned===undefined,received,defaultSnapshot:JSON.stringify(__webrtcDevTools.snapshot()),peers:__webrtcDevTools.snapshot().peers.length};
-      });
-      assert.equal(result.returned,true);assert.equal(result.received,'PRIVATE_MESSAGE_DEFAULT_6175');
-      assert.ok(!result.defaultSnapshot.includes('PRIVATE_MESSAGE_DEFAULT_6175'));assert.equal(result.peers,2);
-
-      result=await page.evaluate(async()=>{
-        __webrtcDevTools.setPayloadCapture(true);
+      const inspector = page.locator('#__webrtc-devtools-panel');
+      const capture = inspector.getByRole('checkbox', { name: 'Capture payload previews', exact: true });
+      assert.equal(await capture.isChecked(), true);
+      const previewText = '<img src=x onerror="window.__payloadExecuted=true">';
+      result=await page.evaluate(async text=>{
         const dc=__webrtcDemo.dataChannel;
-        const text='<img src=x onerror="window.__payloadExecuted=true">';
         const got=[];
+        let returned;
         await new Promise((resolve,reject)=>{
           const handler=e=>{
             got.push(typeof e.data==='string'?e.data:Array.from(new Uint8Array(e.data)));
-            if(got.length===2){clearTimeout(timer);dc.removeEventListener('message',handler);resolve();}
+            if(got.length===3){clearTimeout(timer);dc.removeEventListener('message',handler);resolve();}
           };
           const timer=setTimeout(()=>{dc.removeEventListener('message',handler);reject(new Error('Text/binary echo timed out after 8 seconds.'));},8000);
           dc.addEventListener('message',handler);
           try {
-            dc.send(text);
+            returned=dc.send(text);
             dc.send(new Uint8Array([0xaa,0xbb,0xcc,0xdd]).subarray(1,3));
+            dc.send(new Blob([new Uint8Array([0xfa,0xce,0x01])]));
           } catch(error) {clearTimeout(timer);dc.removeEventListener('message',handler);reject(error);}
         });
-        return {got,snapshot:__webrtcDevTools.snapshot(),payloadExecuted:window.__payloadExecuted===true};
-      });
-      assert.equal(result.payloadExecuted,false);
-      assert.deepEqual(result.got,['<img src=x onerror="window.__payloadExecuted=true">',[0xbb,0xcc]]);
-      const outbound=result.snapshot.events.findLast(e=>e.direction==='out' && e.bytes===2);
-      assert.ok(outbound);assert.match(outbound.preview,/bb\s*cc/i);assert.doesNotMatch(outbound.preview,/aa|dd/i);
-      assert.equal(await page.locator('#__webrtc-devtools-panel').locator('img').count(),0);
+        return {got,snapshot:__webrtcDevTools.snapshot(),returned:returned===undefined};
+      }, previewText);
+      assert.equal(result.returned,true);
+      assert.equal(result.snapshot.payloadCapture,true);
+      assert.deepEqual(result.got,[previewText,[0xbb,0xcc],[0xfa,0xce,0x01]]);
+      for (const direction of ['in', 'out']) {
+        assert.ok(result.snapshot.events.some(event => event.direction === direction && event.preview === previewText));
+        assert.ok(result.snapshot.events.some(event => event.direction === direction && event.bytes === 2 && event.preview === 'bb cc'));
+      }
+      await page.waitForFunction(() => window.__webrtcDevTools.snapshot().events.some(event =>
+        event.direction === 'out' && event.format === 'blob' && event.bytes === 3 && event.preview === 'fa ce 01'
+      ));
+      await inspector.getByRole('button', { name: 'Messages', exact: true }).click();
+      await inspector.getByText(previewText, { exact: true }).first().waitFor();
+      assert.equal(await inspector.locator('img').count(),0);
+      assert.equal(await page.evaluate(() => window.__payloadExecuted === true), false);
 
-      result=await page.evaluate(()=>{
-        const full=__webrtcDevTools.snapshot();
-        __webrtcDevTools.setPayloadCapture(false);
-        return {full,retained:__webrtcDevTools.snapshot()};
-      });
-      assert.ok(result.full.peers.every(p=>p.sdp && p.stats));
-      assert.ok(JSON.stringify(result.full).includes('v=0'));
-      assert.ok(result.retained.events.some(e=>e.preview!==undefined));
+      await capture.uncheck();
+      const uncapturedText = 'TEST_PAYLOAD_CAPTURE_DISABLED_6175';
+      result=await page.evaluate(async text=>{
+        const dc=__webrtcDemo.dataChannel;
+        const before=__webrtcDevTools.snapshot().events.length;
+        await new Promise((resolve,reject)=>{
+          const handler=e=>{if(e.data===text){clearTimeout(timer);dc.removeEventListener('message',handler);resolve();}};
+          const timer=setTimeout(()=>{dc.removeEventListener('message',handler);reject(new Error('Capture-disabled text echo timed out after 8 seconds.'));},8000);
+          dc.addEventListener('message',handler);
+          try {dc.send(text);}
+          catch(error) {clearTimeout(timer);dc.removeEventListener('message',handler);reject(error);}
+        });
+        const snapshot=__webrtcDevTools.snapshot();
+        return {snapshot,newMessages:snapshot.events.slice(before).filter(event=>event.kind==='message')};
+      }, uncapturedText);
+      assert.equal(result.snapshot.payloadCapture,false);
+      const directions = new Set(result.newMessages.map(event => event.direction));
+      assert.deepEqual(directions, new Set(['in', 'out']));
+      assert.ok(result.newMessages.every(event=>event.bytes===uncapturedText.length && event.preview===undefined));
+
+      await inspector.getByRole('button', { name: 'Connections', exact: true }).click();
+      await inspector.getByRole('button', { name: 'Hide', exact: true }).click();
+      await page.getByRole('button', { name: 'Show messages', exact: true }).click();
+      assert.equal(await inspector.getByRole('button', { name: 'Messages', exact: true }).getAttribute('aria-pressed'), 'true');
+      assert.equal(await capture.isChecked(), false);
+
+      const payloadDownload = page.waitForEvent('download');
+      await inspector.getByRole('button', { name: 'Export JSON', exact: true }).click();
+      const payloadExport = JSON.parse(await readFile(await (await payloadDownload).path(), 'utf8'));
+      assert.equal(payloadExport.payloadCapture,false);
+      assert.ok(payloadExport.peers.every(peer => peer.sdp.local.startsWith('v=0') && peer.stats.length > 0));
+      for (const direction of ['in', 'out']) {
+        assert.ok(payloadExport.events.some(event => event.direction === direction && event.preview === previewText));
+        assert.ok(payloadExport.events.some(event => event.direction === direction && event.preview === 'bb cc'));
+      }
+      assert.ok(payloadExport.events.some(event => event.format === 'blob' && event.bytes === 3 && event.preview === 'fa ce 01'));
+      assert.ok(!JSON.stringify(payloadExport).includes(uncapturedText));
 
       result=await page.evaluate(()=>{
         const dc=__webrtcDemo.dataChannel;
@@ -281,6 +307,7 @@ try {
         } else {
           assert.ok(await page.locator('#send-text').isDisabled());
           assert.ok(await page.locator('#send-binary').isDisabled());
+          assert.ok(await page.locator('#show-messages').isHidden());
         }
         await page.evaluate(() => window.__webrtcDemo.stop());
         await page.waitForFunction(() => window.__webrtcDemo.peers.length === 0);
@@ -305,6 +332,7 @@ try {
       await page.waitForFunction(()=>!!window.__webrtcDevTools?.active);
       assert.equal(await page.title(), demoTitle);
       assert.ok(await page.locator('#start').isVisible());
+      assert.equal(await page.evaluate(() => window.__webrtcDevTools.snapshot().payloadCapture), true);
       if (!process.env.BROWSER_SMOKE_ONLY) {
         await page.selectOption('#mode', 'data');
         await page.click('#start');
@@ -315,7 +343,7 @@ try {
       }
       await page.evaluate(()=>__webrtcDevTools.stop());
       assert.deepEqual(errors,[]);
-      console.log(`PASS ${name} ${browser.version()}: ${process.env.BROWSER_SMOKE_ONLY ? 'SMOKE ONLY (loopback deliberately excluded): singleton, manual attach, native Promise/error preservation, safe DOM, JSON download, hide/show, bookmarklet URL' : 'loopback, selected ICE endpoints, text/binary echo, supported RTP modes, payload privacy, safe DOM, singleton, manual attach, Promise identity, stop/restore, bookmarklet URL'}`);
+      console.log(`PASS ${name} ${browser.version()}: ${process.env.BROWSER_SMOKE_ONLY ? 'SMOKE ONLY (loopback deliberately excluded): singleton, manual attach, native Promise/error preservation, safe DOM, JSON download, hide/show, bookmarklet URL' : 'loopback, selected ICE endpoints, text/binary echo, supported RTP modes, default previews, capture toggle and retained JSON export, safe DOM, singleton, manual attach, Promise identity, stop/restore, bookmarklet URL'}`);
       await context.close();
     } catch(error) {
       failed++;

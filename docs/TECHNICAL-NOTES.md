@@ -67,7 +67,7 @@ Export is a serialization of the currently captured state. It does not strip SDP
 
 Collection is bounded separately: 32 peers, 128 channels, 300 events, and 1 KiB message prefixes. The latest stats report replaces its predecessor; this is not an indefinite time-series recorder. The JSON includes capture settings, timestamps, retention limits, dropped-event counts, and preview truncation flags. A missing earlier message cannot be recovered by exporting later.
 
-Text previews use UTF-8. Typed-array previews respect `byteOffset` and `byteLength`, so a view does not accidentally expose unrelated bytes from its backing buffer. Blob messages retain only metadata; leaving their representation unchanged avoids adding asynchronous reads or changing the application's `binaryType`. Strings above the documented measurement limit have unknown byte size, rather than a misleading zero.
+Payload previews are on by default and stay in the local inspector until cleared or replaced by newer events. Text previews use UTF-8. Typed-array previews respect `byteOffset` and `byteLength`. The inspector reads only the first 1 KiB of each eligible Blob, up to 16 reads at once. Blob previews appear when the read finishes and the event is still retained. The application's `binaryType` and message contents are preserved. Strings above the measurement limit have an unknown byte size.
 
 No capture is transmitted by this project. The installer and runtime load no external scripts, fonts, telemetry, or styles. A user-triggered export creates a local Blob and a browser download. The page hosting the inspector can access its own JavaScript state and its exposed API; this is not a security boundary against that page.
 

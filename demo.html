@@ -27,6 +27,7 @@
     <button class="primary" id="start" type="button">Start loopback</button>
     <button id="send-text" type="button" disabled>Send text</button>
     <button id="send-binary" type="button" disabled>Send binary</button>
+    <button id="show-messages" type="button">Show messages</button>
     <button id="stop" type="button" disabled>Stop loopback</button>
     <button id="show-inspector" type="button">Show inspector</button>
   </div>
@@ -35,7 +36,7 @@
     <figure><canvas id="source" width="640" height="360" aria-label="Synthetic source video"></canvas><figcaption>A / Canvas-generated source. No camera or microphone.</figcaption></figure>
     <figure><video id="remote" autoplay muted playsinline aria-label="Received loopback video"></video><figcaption>B / Video received through the WebRTC connection.</figcaption></figure>
   </section>
-  <p class="note">Open <strong>Connections</strong> in the inspector to see the selected local and remote endpoints. For data-channel tests, enable <strong>Capture payloads</strong> before sending text or binary messages. The demo generates audio and video without using your microphone or camera.</p>
+  <p class="note">Open <strong>Connections</strong> to see the selected local and remote endpoints the browser reports. In data-channel modes, click <strong>Show messages</strong> to see captured text and hex previews. The demo generates audio and video without using your microphone or camera.</p>
   <h2>Demo event log</h2>
   <pre id="log" aria-live="polite">The demo has not started.</pre>
   <p class="footer">Uses <code>iceServers: []</code>. No remote STUN/TURN server, backend, account, telemetry or media-device permissions. Browser security and network policy can still prevent a loopback connection.</p>
@@ -118,7 +119,7 @@
     mode.disabled = Boolean(run);
     $('start').disabled = Boolean(run);
     $('stop').disabled = !run;
-    for (const id of ['send-text', 'send-binary']) $(id).hidden = !data;
+    for (const id of ['send-text', 'send-binary', 'show-messages']) $(id).hidden = !data;
     $('send-text').disabled = !open;
     $('send-binary').disabled = !open;
     document.querySelector('.media').hidden = !video;
@@ -315,9 +316,9 @@
   $('stop').addEventListener('click', stop);
   $('send-text').addEventListener('click', sendText);
   $('send-binary').addEventListener('click', sendBinary);
-  $('show-inspector').addEventListener('click', async () => {
+  async function showInspector(view) {
     if (window.__webrtcDevTools?.active) {
-      window.__webrtcDevTools.show();
+      window.__webrtcDevTools.show(view);
       return;
     }
     if (bookmarkletMode) {
@@ -330,10 +331,13 @@
         run.peers.forEach(peer => inspector.attach(peer));
         if (run.channel) inspector.attachChannel(run.channel, run.peers[0]);
       }
+      inspector.show(view);
     } catch (error) {
       $('status').textContent = error.message;
     }
-  });
+  }
+  $('show-inspector').addEventListener('click', () => showInspector());
+  $('show-messages').addEventListener('click', () => showInspector('messages'));
   window.addEventListener('pagehide', stop);
   window.__webrtcDemo = {start,stop,sendText,sendBinary,get peers(){return run ? run.peers.slice() : []},get dataChannel(){return run && run.channel}};
   draw();
